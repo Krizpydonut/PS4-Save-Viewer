@@ -1,6 +1,13 @@
-# PS4 Save Viewer
+<div align="center">
+
+<h1>
+  <img src="PS4SaveViewer.App/Assets/app_icon.png" alt="PS4 Save Viewer Icon" width="56" align="absmiddle" />
+  &nbsp;PS4 Save Viewer
+</h1>
 
 A Windows desktop viewer for PlayStation 4 save files — supporting both **encrypted USB saves** (`PS4\SAVEDATA\<AccountID>\<TitleID>\...`) and **decrypted saves** (`sce_sys\param.sfo`, `icon0.png`), with automatic Windows Light/Dark mode support.
+
+</div>
 
 ## Features
 
