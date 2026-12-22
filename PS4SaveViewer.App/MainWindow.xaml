@@ -1,0 +1,535 @@
+<Window x:Class="PS4SaveViewer.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:PS4SaveViewer.App.Converters"
+        Title="PS4 Save Viewer"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="1220"
+        Height="780"
+        MinWidth="920"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        AllowDrop="True"
+        DragOver="Window_DragOver"
+        DragLeave="Window_DragLeave"
+        Drop="Window_Drop">
+
+    <Window.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True" />
+        <conv:NullToVisibilityConverter x:Key="NullToVis" Invert="True" />
+
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+
+        <Style x:Key="FieldValueStyle" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Minimal Top Header -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image Source="pack://application:,,,/Assets/app_icon.png"
+                           Width="32"
+                           Height="32"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Margin="0,0,11,0" />
+                    <TextBlock Text="PS4 Save Viewer" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,8,0" />
+                    <Button Content="Scan Drives" Style="{StaticResource SecondaryButtonStyle}" Click="ScanDrives_Click" Margin="0,0,8,0" ToolTip="Scan connected drives for PS4 saves" />
+                    <Button x:Name="MoreMenuButton"
+                            Content="•••"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="MoreMenuButton_Click"
+                            Padding="11,7"
+                            ToolTip="More actions">
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom" Opened="MoreContextMenu_Opened">
+                                <MenuItem Header="Open File..." Click="OpenFile_Click" />
+                                <MenuItem Header="Resolve All Titles Online" Click="ResolveAll_Click" IsEnabled="{Binding HasAnySaves}" />
+                                <MenuItem Header="Auto Online Lookup" IsCheckable="True" IsChecked="{Binding OnlineLookupEnabled, Mode=TwoWay}" />
+                                <Separator />
+                                <MenuItem Header="Appearance">
+                                    <MenuItem x:Name="ThemeLightMenuItem" Header="Light mode" Click="ThemeMode_Click" Tag="Light" />
+                                    <MenuItem x:Name="ThemeDarkMenuItem" Header="Dark mode" Click="ThemeMode_Click" Tag="Dark" />
+                                    <MenuItem x:Name="ThemeSystemMenuItem" Header="System" Click="ThemeMode_Click" Tag="System" />
+                                </MenuItem>
+                                <Separator />
+                                <MenuItem Header="Export Report (JSON / CSV)..." Click="Export_Click" IsEnabled="{Binding HasAnySaves}" />
+                                <MenuItem Header="Clear List" Click="Clear_Click" IsEnabled="{Binding HasAnySaves}" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Split Workspace -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="340" MinWidth="275" MaxWidth="480" />
+                <ColumnDefinition Width="1" />
+                <ColumnDefinition Width="*" MinWidth="460" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0" Background="{DynamicResource BgSidebarBrush}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Search & Filters -->
+                    <StackPanel Grid.Row="0" Margin="14,14,14,10">
+                        <Grid Margin="0,0,0,8">
+                            <TextBox x:Name="SearchBox"
+                                     Style="{StaticResource AdaptiveTextBoxStyle}"
+                                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Search game, Title ID, account..."
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       IsHitTestVisible="False"
+                                       VerticalAlignment="Center"
+                                       Margin="11,0,0,0"
+                                       FontSize="12.5"
+                                       Visibility="{Binding SearchQuery, Converter={StaticResource NullToVis}}" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0" ItemsSource="{Binding RegionFilterOptions}" SelectedItem="{Binding SelectedRegionFilter}" />
+                            <ComboBox Grid.Column="2" ItemsSource="{Binding FormatFilterOptions}" SelectedItem="{Binding SelectedFormatFilter}" />
+                        </Grid>
+
+                        <TextBlock Text="{Binding CountSummary}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,0" />
+                    </StackPanel>
+
+                    <!-- Save List -->
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding FilteredSaves}"
+                             SelectedItem="{Binding SelectedSave}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             Padding="10,0,10,12">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0,0,0,6" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Card"
+                                                    Background="{DynamicResource BgSurfaceBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="9"
+                                                    Padding="10"
+                                                    Cursor="Hand">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgSelectedBrush}" />
+                                                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderSelectedBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="86" />
+                                        <ColumnDefinition Width="11" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 16:9 Icon -->
+                                    <Border Grid.Column="0" Width="86" Height="48" CornerRadius="6" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                        <Grid>
+                                            <TextBlock Text="PS4" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                            <Image Source="{Binding IconImage}" Stretch="Uniform"
+                                                   Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Metadata -->
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding GameName}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding DisplaySubtitle}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,5" />
+
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                            <Border Background="{Binding RegionBadgeBackground}" CornerRadius="4" Padding="5,1" Margin="0,0,5,0">
+                                                <TextBlock Text="{Binding RegionCode}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
+                                            </Border>
+                                            <Border Background="{Binding FormatBadgeBackground}" CornerRadius="4" Padding="5,1">
+                                                <TextBlock Text="{Binding FormatBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding FormatBadgeForeground}" />
+                                            </Border>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- Hairline Divider -->
+            <GridSplitter Grid.Column="1" Width="1" HorizontalAlignment="Stretch" Background="{DynamicResource BorderSubtleBrush}" Cursor="SizeWE" />
+
+            <!-- Right Inspector Area -->
+            <Grid Grid.Column="2" Background="{DynamicResource BgCanvasBrush}">
+                <!-- Clean Empty State -->
+                <StackPanel Visibility="{Binding HasSelectedSave, Converter={StaticResource InverseBoolToVis}}"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Margin="32">
+                    <Image Source="pack://application:,,,/Assets/app_icon.png"
+                           Width="68"
+                           Height="68"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Margin="0,0,0,14" />
+                    <TextBlock Text="Drop PS4 Saves or Folders Here" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,18" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,10,0" />
+                        <Button Content="Scan Drives" Style="{StaticResource SecondaryButtonStyle}" Click="ScanDrives_Click" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Selected Save Inspector -->
+                <Grid Visibility="{Binding HasSelectedSave, Converter={StaticResource BoolToVis}}" Margin="22,18,22,18">
+                    <Grid DataContext="{Binding SelectedSave}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="14" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Clean Header Card -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                Padding="18">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="172" />
+                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 16:9 Icon -->
+                                <Border Grid.Column="0" Width="172" Height="96" CornerRadius="8" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                    <Grid>
+                                        <TextBlock Text="NO ICON" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                        <Image Source="{Binding IconImage}" Stretch="Uniform"
+                                               Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Title & Soft Pills -->
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding GameName}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding DisplaySubtitle}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,10" TextWrapping="Wrap" />
+
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Border Background="{DynamicResource BgSubtleBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4">
+                                            <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        </Border>
+                                        <Border Background="{Binding RegionBadgeBackground}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4">
+                                            <TextBlock Text="{Binding RegionDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
+                                        </Border>
+                                        <Border Background="{Binding FormatBadgeBackground}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4">
+                                            <TextBlock Text="{Binding FormatLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding FormatBadgeForeground}" />
+                                        </Border>
+                                        <Border Background="{DynamicResource BgSubtleBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4">
+                                            <TextBlock Text="{Binding CompactSize}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        </Border>
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <!-- Quiet Utility Actions -->
+                                <StackPanel Grid.Column="3" VerticalAlignment="Top" Margin="10,0,0,0">
+                                    <Button Content="Open Folder" Style="{StaticResource GhostButtonStyle}" Click="OpenExplorer_Click" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
+                                    <Button Content="Copy Info" Style="{StaticResource GhostButtonStyle}" Click="CopySummary_Click" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
+                                    <Button Content="Lookup Online" Style="{StaticResource GhostButtonStyle}" Click="LookupSelected_Click" HorizontalContentAlignment="Right" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Detail Tabs -->
+                        <TabControl Grid.Row="2">
+                            <!-- TAB 1: Details -->
+                            <TabItem Header="Details">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,12,0,0">
+                                    <Border Background="{DynamicResource BgSurfaceBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Padding="20">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <!-- Left Column -->
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="GAME &amp; REGION" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,12" />
+
+                                                    <TextBlock Text="Game Title" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding GameName, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontWeight="SemiBold" />
+
+                                                    <TextBlock Text="Title ID" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding TitleId, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" FontWeight="SemiBold" />
+
+                                                    <TextBlock Text="Region" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding RegionDisplay, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Disc / Store Region" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding DiscRegionCode, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="PSN Content ID" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding ContentId, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" FontSize="12" />
+
+                                                    <TextBlock Text="Latest Known Patch" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding LatestPatchVersion, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Metadata Source" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding MetadataSource, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0" />
+                                                </StackPanel>
+
+                                                <!-- Right Column -->
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="SAVE &amp; OWNERSHIP" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,12" />
+
+                                                    <TextBlock Text="Account ID" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding AccountId, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                                    <TextBlock Text="{Binding AccountIdSource, StringFormat='Source: {0}'}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,14" />
+
+                                                    <TextBlock Text="Save Slot / Directory" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding SaveDirectoryName, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" FontSize="12.5" />
+
+                                                    <TextBlock Text="Save Title (PARAM.SFO)" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding SfoMainTitle, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Detail" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding Detail, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Allocated Blocks" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding AllocatedBlocksText, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Total Size" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding FormattedSize, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Last Modified" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding LastModifiedLocal, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" />
+
+                                                    <TextBlock Text="Location" Style="{StaticResource FieldLabelStyle}" />
+                                                    <TextBox Text="{Binding SavePath, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,12,0,0">
+                                                <TextBlock Text="{Binding Notes}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </ScrollViewer>
+                            </TabItem>
+
+                            <!-- TAB 2: PARAM.SFO / Sealed Key -->
+                            <TabItem Header="PARAM.SFO / Sealed Key">
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0"
+                                               Text="{Binding SfoHeaderSummary}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Margin="2,0,0,8"
+                                               Visibility="{Binding HasSfo, Converter={StaticResource BoolToVis}}" />
+
+                                    <DataGrid Grid.Row="1"
+                                              ItemsSource="{Binding SfoEntries}"
+                                              Visibility="{Binding HasSfo, Converter={StaticResource BoolToVis}}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Key" Binding="{Binding Key}" Width="180" FontFamily="Consolas" FontWeight="SemiBold" />
+                                            <DataGridTextColumn Header="Type" Binding="{Binding FormatName}" Width="165" />
+                                            <DataGridTextColumn Header="Length" Binding="{Binding Length}" Width="70" />
+                                            <DataGridTextColumn Header="Value" Binding="{Binding DisplayValue}" Width="*" />
+                                            <DataGridTextColumn Header="Hex Preview" Binding="{Binding HexPreview}" Width="200" FontFamily="Consolas" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+
+                                    <ScrollViewer Grid.Row="1"
+                                                  Visibility="{Binding HasSealedKey, Converter={StaticResource BoolToVis}}"
+                                                  VerticalScrollBarVisibility="Auto">
+                                        <Border Background="{DynamicResource BgSurfaceBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="12"
+                                                Padding="20"
+                                                DataContext="{Binding SealedKey}">
+                                            <StackPanel>
+                                                <TextBlock Text="SEALED KEY (pfsSKKey)" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
+                                                <TextBlock Text="{Binding LayoutNote}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" TextWrapping="Wrap" />
+
+                                                <TextBlock Text="Magic Signature" Style="{StaticResource FieldLabelStyle}" />
+                                                <TextBox Text="{Binding Magic, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" FontWeight="SemiBold" />
+
+                                                <TextBlock Text="File Size (Bytes)" Style="{StaticResource FieldLabelStyle}" />
+                                                <TextBox Text="{Binding FileSize, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" />
+
+                                                <TextBlock Text="Version / Flags (0x08..0x0F)" Style="{StaticResource FieldLabelStyle}" />
+                                                <TextBox Text="{Binding VersionOrFlagsHex, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" />
+
+                                                <TextBlock Text="IV (0x10..0x1F)" Style="{StaticResource FieldLabelStyle}" />
+                                                <TextBox Text="{Binding IvHex, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" />
+
+                                                <TextBlock Text="Encrypted Per-Save Key (0x20..0x3F)" Style="{StaticResource FieldLabelStyle}" />
+                                                <TextBox Text="{Binding EncryptedKeyHex, Mode=OneWay}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" />
+
+                                                <TextBlock Text="HMAC / SHA-256 Digest (0x40..0x5F)" Style="{StaticResource FieldLabelStyle}" />
+                                                <TextBox Text="{Binding DigestHex, Mode=OneWay, TargetNullValue='(Not present in 64-byte layout)'}" Style="{StaticResource FieldValueStyle}" FontFamily="Consolas" Margin="0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </ScrollViewer>
+                                </Grid>
+                            </TabItem>
+
+                            <!-- TAB 3: Files -->
+                            <TabItem Header="Files">
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*" MinHeight="140" />
+                                        <RowDefinition Height="10" />
+                                        <RowDefinition Height="*" MinHeight="150" />
+                                    </Grid.RowDefinitions>
+
+                                    <DataGrid Grid.Row="0"
+                                              ItemsSource="{Binding Files}"
+                                              SelectedItem="{Binding DataContext.SelectedFile, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="File" Binding="{Binding RelativePath}" Width="*" FontFamily="Consolas" />
+                                            <DataGridTextColumn Header="Size" Binding="{Binding FormattedSize}" Width="110" />
+                                            <DataGridTextColumn Header="Bytes" Binding="{Binding SizeBytes, StringFormat={}{0:N0}}" Width="110" />
+                                            <DataGridTextColumn Header="Modified" Binding="{Binding LastModifiedLocal}" Width="165" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+
+                                    <GridSplitter Grid.Row="1" Height="10" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS" />
+
+                                    <Border Grid.Row="2"
+                                            Background="{DynamicResource BgSurfaceBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12">
+                                        <TextBox Text="{Binding DataContext.SelectedFilePreview, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}"
+                                                 IsReadOnly="True"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Foreground="{DynamicResource TextSecondaryBrush}"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 HorizontalScrollBarVisibility="Auto"
+                                                 TextWrapping="NoWrap" />
+                                    </Border>
+                                </Grid>
+                            </TabItem>
+                        </TabControl>
+                    </Grid>
+                </Grid>
+
+                <!-- Drag-and-drop overlay -->
+                <Border x:Name="DropOverlay"
+                        Visibility="Collapsed"
+                        Background="{DynamicResource OverlayBgBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="2"
+                        CornerRadius="12"
+                        Margin="16"
+                        IsHitTestVisible="False">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="Drop PS4 Save Folder or File" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Minimal Status Footer -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="18,6">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{Binding StatusText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <ProgressBar Grid.Column="1" Width="120" Height="4" IsIndeterminate="True" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" VerticalAlignment="Center" Margin="12,0,0,0" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

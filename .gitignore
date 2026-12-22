@@ -1,0 +1,26 @@
+# Build outputs
+bin/
+obj/
+out/
+publish/
+
+# Root-level local executable & runtime copies (distribute via GitHub Releases instead)
+/PS4SaveViewer.exe
+/PS4SaveViewer.dll
+/PS4SaveViewer.Core.dll
+/PS4SaveViewer.deps.json
+/PS4SaveViewer.runtimeconfig.json
+*.pdb
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+*.lnk
+
+# OS generated files
+Thumbs.db
+Desktop.ini
+.DS_Store

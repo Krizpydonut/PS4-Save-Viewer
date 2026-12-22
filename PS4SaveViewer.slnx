@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="PS4SaveViewer.Core\PS4SaveViewer.Core.csproj" />
+  <Project Path="PS4SaveViewer.App\PS4SaveViewer.App.csproj" />
+  <Project Path="PS4SaveViewer.Tests\PS4SaveViewer.Tests.csproj" />
+</Solution>
