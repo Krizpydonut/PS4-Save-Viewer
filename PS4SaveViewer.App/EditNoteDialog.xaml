@@ -1,0 +1,35 @@
+<Window x:Class="PS4SaveViewer.App.EditNoteDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Save Note"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="420"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Border Padding="22,20">
+        <StackPanel>
+            <TextBlock Text="Personal Save Note" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock x:Name="SaveLabelText"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,3,0,12"
+                       TextTrimming="CharacterEllipsis" />
+
+            <TextBox x:Name="NoteTextBox"
+                     Style="{StaticResource AdaptiveTextBoxStyle}"
+                     AcceptsReturn="False"
+                     MaxLength="120"
+                     FontSize="13"
+                     Margin="0,0,0,16" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Clear" Style="{StaticResource GhostButtonStyle}" Click="Clear_Click" Margin="0,0,8,0" />
+                <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Click="Cancel_Click" IsCancel="True" Width="80" Margin="0,0,8,0" />
+                <Button Content="Save Note" Style="{StaticResource PrimaryButtonStyle}" Click="Save_Click" IsDefault="True" MinWidth="95" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

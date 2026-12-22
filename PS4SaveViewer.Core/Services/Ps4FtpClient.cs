@@ -236,6 +236,18 @@ public sealed partial class Ps4FtpClient : IDisposable
         await SendCommandAsync("CWD /", cts.Token);
     }
 
+    public async Task DeleteFileAsync(string remotePath, CancellationToken ct = default)
+    {
+        EnsureConnected();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(_timeout);
+
+        string normalized = NormalizeRemotePath(remotePath);
+        var delResp = await SendCommandAsync($"DELE {normalized}", cts.Token);
+        if (delResp.Code >= 400)
+            throw new IOException($"Failed to delete remote file '{normalized}': {delResp.Code} {delResp.Message}");
+    }
+
     public async Task DeleteDirectoryRecursiveAsync(string remoteDir, CancellationToken ct = default)
     {
         EnsureConnected();

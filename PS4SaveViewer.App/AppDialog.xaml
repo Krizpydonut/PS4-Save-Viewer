@@ -1,0 +1,66 @@
+<Window x:Class="PS4SaveViewer.App.AppDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PS4 Save Viewer"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="440"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Border Padding="22,20,22,20">
+        <StackPanel>
+            <Grid Margin="0,0,0,20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Tinted Status Badge -->
+                <Border x:Name="IconBadge"
+                        Grid.Column="0"
+                        Width="36"
+                        Height="36"
+                        CornerRadius="10"
+                        VerticalAlignment="Top">
+                    <TextBlock x:Name="IconGlyph"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
+                </Border>
+
+                <!-- Message -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock x:Name="HeadingText"
+                               FontSize="15.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,6" />
+                    <TextBlock x:Name="BodyText"
+                               FontSize="12.5"
+                               LineHeight="19"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Action Buttons -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SecondaryButton"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="SecondaryButton_Click"
+                        MinWidth="84"
+                        Margin="0,0,10,0"
+                        Visibility="Collapsed" />
+                <Button x:Name="PrimaryButton"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Click="PrimaryButton_Click"
+                        MinWidth="88" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

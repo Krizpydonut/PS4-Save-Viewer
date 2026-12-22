@@ -12,6 +12,7 @@
         Background="{DynamicResource BgCanvasBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
         AllowDrop="True"
+        KeyDown="Window_KeyDown"
         DragOver="Window_DragOver"
         DragLeave="Window_DragLeave"
         Drop="Window_Drop">
@@ -93,18 +94,53 @@
                         <Border Background="{Binding RegionBadgeBackground}" CornerRadius="4" Padding="5,1" Margin="0,0,5,0">
                             <TextBlock Text="{Binding RegionCode}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
                         </Border>
-                        <Border Background="{Binding FormatBadgeBackground}" CornerRadius="4" Padding="5,1">
+                        <Border Background="{Binding FormatBadgeBackground}" CornerRadius="4" Padding="5,1" Margin="0,0,5,0">
                             <TextBlock Text="{Binding FormatBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding FormatBadgeForeground}" />
                         </Border>
+                        <Border Background="{Binding SyncBadgeBackground}" CornerRadius="4" Padding="5,1" Visibility="{Binding HasSyncBadge, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding SyncBadgeText}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding SyncBadgeForeground}" />
+                        </Border>
                     </WrapPanel>
+
+                    <TextBlock Text="{Binding UserNote, StringFormat='Note: {0}'}"
+                               FontSize="11"
+                               FontStyle="Italic"
+                               Foreground="{DynamicResource AccentBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,4,0,0"
+                               Visibility="{Binding HasUserNote, Converter={StaticResource BoolToVis}}" />
                 </StackPanel>
             </Grid>
         </DataTemplate>
+
+        <ContextMenu x:Key="SaveCardContextMenu" Opened="SaveCardContextMenu_Opened">
+            <MenuItem Name="CtxSend" Header="Send to PS4 (Fake USB)..." Click="SendSelectedToPs4_Click" />
+            <MenuItem Name="CtxDownload" Header="Download to PC..." Click="DownloadFromPs4_Click" />
+            <MenuItem Header="Backup as ZIP..." Click="BackupSelectedZip_Click" />
+            <MenuItem Header="Edit Note..." Click="EditNote_Click" />
+            <Separator />
+            <MenuItem Name="CtxOpenFolder" Header="Open Folder" Click="OpenExplorer_Click" />
+            <MenuItem Header="Copy Title ID" Click="CopyTitleId_Click" />
+            <MenuItem Header="Copy Summary" Click="CopySummary_Click" />
+            <MenuItem Header="Lookup Online" Click="LookupSelected_Click" />
+            <Separator />
+            <MenuItem Name="CtxDelete" Header="Delete..." Click="DeleteSelected_Click" />
+        </ContextMenu>
+
+        <ContextMenu x:Key="GameGroupContextMenu" Opened="GameGroupContextMenu_Opened">
+            <MenuItem Name="GrpSend" Header="Send to PS4 (Fake USB)..." Click="GameGroupSend_Click" />
+            <MenuItem Name="GrpDownload" Header="Download to PC..." Click="GameGroupDownload_Click" />
+            <MenuItem Name="GrpBackupZip" Header="Backup as ZIP..." Click="GameGroupBackupZip_Click" />
+            <Separator />
+            <MenuItem Name="GrpDelete" Header="Delete..." Click="GameGroupDelete_Click" />
+        </ContextMenu>
 
         <Style x:Key="SaveListItemStyle" TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="ContextMenu" Value="{StaticResource SaveCardContextMenu}" />
+            <EventSetter Event="PreviewMouseRightButtonDown" Handler="SaveListItem_PreviewMouseRightButtonDown" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
@@ -184,9 +220,10 @@
                         </StackPanel>
                     </Border>
 
-                    <Button Content="+"
+                    <Button x:Name="AddToPs4Button"
+                            Content="+"
                             Style="{StaticResource SecondaryButtonStyle}"
-                            Click="SendFolderToPs4_Click"
+                            Click="AddToPs4Button_Click"
                             Width="32"
                             Height="28"
                             Padding="0"
@@ -194,7 +231,27 @@
                             FontWeight="SemiBold"
                             Margin="8,0,0,0"
                             VerticalAlignment="Center"
-                            ToolTip="Send decrypted save files to PS4 (/data/fakeusb/PS4/APOLLO)" />
+                            ToolTip="Send decrypted save files or .zip to PS4 (/data/fakeusb/PS4/APOLLO)">
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom">
+                                <MenuItem Header="Send Decrypted Folder(s)..." Click="SendFolderToPs4_Click" />
+                                <MenuItem Header="Send .zip Archive..." Click="SendZipToPs4_Click" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+
+                    <Button Content="↻"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="Refresh_Click"
+                            IsEnabled="{Binding CanRefresh}"
+                            Width="32"
+                            Height="28"
+                            Padding="0"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Refresh PS4 saves list (F5)" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -210,8 +267,16 @@
                         <Button.ContextMenu>
                             <ContextMenu Placement="Bottom" Opened="MoreContextMenu_Opened">
                                 <MenuItem Header="Open File..." Click="OpenFile_Click" />
+                                <MenuItem Header="Refresh (F5)" Click="Refresh_Click" IsEnabled="{Binding CanRefresh}" />
                                 <MenuItem Header="Resolve All Titles Online" Click="ResolveAll_Click" IsEnabled="{Binding HasAnySaves}" />
                                 <MenuItem Header="Auto Online Lookup" IsCheckable="True" IsChecked="{Binding OnlineLookupEnabled, Mode=TwoWay}" />
+                                <Separator />
+                                <MenuItem Header="Batch Download Saves to PC..." Click="BatchDownloadToPc_Click" IsEnabled="{Binding HasAnySaves}" />
+                                <MenuItem Header="Batch Send Decrypted Saves to PS4..." Click="BatchSendToPs4_Click" IsEnabled="{Binding HasAnySaves}" />
+                                <MenuItem Header="Backup Selected as ZIP..." Click="BackupSelectedZip_Click" IsEnabled="{Binding HasSelectedSave}" />
+                                <Separator />
+                                <MenuItem Header="Compare with PC Backup Folder..." Click="CompareBackupFolder_Click" IsEnabled="{Binding HasAnySaves}" />
+                                <MenuItem Header="Clear Backup Comparison" Click="ClearBackupComparison_Click" Visibility="{Binding HasSyncComparison, Converter={StaticResource BoolToVis}}" />
                                 <Separator />
                                 <MenuItem Header="Appearance">
                                     <MenuItem x:Name="ThemeLightMenuItem" Header="Light mode" Click="ThemeMode_Click" Tag="Light" />
@@ -289,13 +354,63 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
+
+                        <!-- Multi-Select Indicator (shown when 2+ saves are selected) -->
+                        <Border Visibility="{Binding HasMultipleSelected, Converter={StaticResource BoolToVis}}"
+                                Background="{DynamicResource AccentSoftBrush}"
+                                BorderBrush="{DynamicResource BorderSelectedBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="10,6"
+                                Margin="0,0,0,2">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding SelectionIndicatorText}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Send"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Visibility="{Binding HasSelectedSendable, Converter={StaticResource BoolToVis}}"
+                                            Click="BatchSendSelected_Click"
+                                            Padding="9,3.5"
+                                            FontSize="11.5"
+                                            Margin="0,0,5,0"
+                                            ToolTip="Review and send selected decrypted save(s) to PS4 Fake USB" />
+                                    <Button Content="Download"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Visibility="{Binding HasSelectedDownloadable, Converter={StaticResource BoolToVis}}"
+                                            Click="BatchDownloadSelected_Click"
+                                            Padding="9,3.5"
+                                            FontSize="11.5"
+                                            Margin="0,0,5,0"
+                                            ToolTip="Download selected save(s) from PS4 to PC" />
+                                    <Button Content="Clear"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Click="ClearSelection_Click"
+                                            Padding="6,3"
+                                            FontSize="11.5" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </StackPanel>
 
                     <!-- Mode 1: Flat Save List -->
-                    <ListBox Grid.Row="1"
+                    <ListBox x:Name="FlatSavesListBox"
+                             Grid.Row="1"
                              Visibility="{Binding IsFlatMode, Converter={StaticResource BoolToVis}}"
                              ItemsSource="{Binding FilteredSaves}"
                              SelectedItem="{Binding SelectedSave}"
+                             SelectionMode="Extended"
+                             SelectionChanged="SavesListBox_SelectionChanged"
                              ItemContainerStyle="{StaticResource SaveListItemStyle}"
                              ItemTemplate="{StaticResource SaveCardTemplate}"
                              Background="Transparent"
@@ -314,6 +429,7 @@
                                 <DataTemplate>
                                     <Button Click="GameGroupCard_Click"
                                             Tag="{Binding}"
+                                            ContextMenu="{StaticResource GameGroupContextMenu}"
                                             Margin="0,0,0,6"
                                             Cursor="Hand"
                                             HorizontalContentAlignment="Stretch">
@@ -388,14 +504,15 @@
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 Margin="10,0,10,8"
-                                Padding="6,6,10,6">
+                                Padding="6,6,8,6">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="6" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Button Grid.Column="0" Content="← All Games" Style="{StaticResource GhostButtonStyle}" Click="BackToGames_Click" Padding="8,4" FontWeight="SemiBold" />
+                                <Button Grid.Column="0" Content="← All Games" Style="{StaticResource GhostButtonStyle}" Click="BackToGames_Click" Padding="7,4" FontWeight="SemiBold" />
                                 <TextBlock Grid.Column="2"
                                            Text="{Binding ActiveGameGroup.HeaderSummary}"
                                            FontSize="12"
@@ -403,12 +520,31 @@
                                            Foreground="{DynamicResource TextPrimaryBrush}"
                                            VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Download All"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Click="DownloadGroupSaves_Click"
+                                            Visibility="{Binding ActiveGroupHasRemoteSaves, Converter={StaticResource BoolToVis}}"
+                                            Padding="7,4"
+                                            FontSize="11.5"
+                                            ToolTip="Download all saves in this game from PS4 to PC" />
+                                    <Button Content="Send All"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Click="SendGroupSaves_Click"
+                                            Visibility="{Binding ActiveGroupHasLocalDecryptedSaves, Converter={StaticResource BoolToVis}}"
+                                            Padding="7,4"
+                                            FontSize="11.5"
+                                            ToolTip="Upload all decrypted saves in this game to PS4 Fake USB" />
+                                </StackPanel>
                             </Grid>
                         </Border>
 
-                        <ListBox Grid.Row="1"
+                        <ListBox x:Name="GroupSavesListBox"
+                                 Grid.Row="1"
                                  ItemsSource="{Binding ActiveGroupSaves}"
                                  SelectedItem="{Binding SelectedSave}"
+                                 SelectionMode="Extended"
+                                 SelectionChanged="SavesListBox_SelectionChanged"
                                  ItemContainerStyle="{StaticResource SaveListItemStyle}"
                                  ItemTemplate="{StaticResource SaveCardTemplate}"
                                  Background="Transparent"
@@ -494,16 +630,40 @@
                                         <Border Background="{DynamicResource BgSubtleBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4">
                                             <TextBlock Text="{Binding CompactSize}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         </Border>
+                                        <Border Background="{Binding SyncBadgeBackground}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4" Visibility="{Binding HasSyncBadge, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="{Binding SyncBadgeText}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding SyncBadgeForeground}" />
+                                        </Border>
                                     </WrapPanel>
                                 </StackPanel>
 
                                 <!-- Quiet Utility Actions -->
                                 <StackPanel Grid.Column="3" VerticalAlignment="Top" Margin="10,0,0,0">
-                                    <Button Content="Send to PS4" Style="{StaticResource PrimaryButtonStyle}" Click="SendSelectedToPs4_Click" Visibility="{Binding CanSendToFakeUsb, Converter={StaticResource BoolToVis}}" Padding="11,5.5" FontSize="12" Margin="0,0,0,6" ToolTip="Upload this decrypted save to /data/fakeusb/PS4/APOLLO/ on your PS4" />
-                                    <Button Content="Download to PC" Style="{StaticResource PrimaryButtonStyle}" Click="DownloadFromPs4_Click" Visibility="{Binding CanDownloadFromPs4, Converter={StaticResource BoolToVis}}" Padding="11,5.5" FontSize="12" Margin="0,0,0,6" ToolTip="Download this save from the PS4 to a folder on your PC" />
+                                    <Button Content="{Binding DataContext.InspectorSendButtonText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Click="SendSelectedToPs4_Click"
+                                            Visibility="{Binding DataContext.ShowInspectorSendButton, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
+                                            Padding="11,5.5"
+                                            FontSize="12"
+                                            Margin="0,0,0,6"
+                                            ToolTip="Upload decrypted save(s) to /data/fakeusb/PS4/APOLLO/ on your PS4" />
+                                    <Button Content="{Binding DataContext.InspectorDownloadButtonText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Click="DownloadFromPs4_Click"
+                                            Visibility="{Binding DataContext.ShowInspectorDownloadButton, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"
+                                            Padding="11,5.5"
+                                            FontSize="12"
+                                            Margin="0,0,0,6"
+                                            ToolTip="Download save(s) from the PS4 to a folder on your PC" />
                                     <Button Content="Open Folder" Style="{StaticResource GhostButtonStyle}" Click="OpenExplorer_Click" Visibility="{Binding CanOpenInExplorer, Converter={StaticResource BoolToVis}}" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
                                     <Button Content="Copy Info" Style="{StaticResource GhostButtonStyle}" Click="CopySummary_Click" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
-                                    <Button Content="Lookup Online" Style="{StaticResource GhostButtonStyle}" Click="LookupSelected_Click" HorizontalContentAlignment="Right" />
+                                    <Button Content="Lookup Online" Style="{StaticResource GhostButtonStyle}" Click="LookupSelected_Click" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
+                                    <Button Content="{Binding DataContext.InspectorDeleteButtonText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Style="{StaticResource GhostButtonStyle}"
+                                            Foreground="{DynamicResource BadgeCnFg}"
+                                            Click="DeleteSelected_Click"
+                                            IsEnabled="{Binding DataContext.CanInspectorDelete, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            HorizontalContentAlignment="Right"
+                                            ToolTip="{Binding DeleteToolTip}" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -583,7 +743,34 @@
                                                 </StackPanel>
                                             </Grid>
 
-                                            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,12,0,0">
+                                            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="PERSONAL NOTE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4" />
+                                                        <TextBlock Text="{Binding UserNote, TargetNullValue='No note added yet.'}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                   TextWrapping="Wrap"
+                                                                   Visibility="{Binding HasUserNote, Converter={StaticResource BoolToVis}}" />
+                                                        <TextBlock Text="No note added yet."
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                                   Visibility="{Binding HasUserNote, Converter={StaticResource InverseBoolToVis}}" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="Edit Note..." Style="{StaticResource SecondaryButtonStyle}" Click="EditNote_Click" VerticalAlignment="Center" Padding="10,5.5" FontSize="12" />
+                                                </Grid>
+                                            </Border>
+
+                                            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0"
+                                                    Visibility="{Binding HasSyncBadge, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{Binding SyncDetailText, StringFormat='Backup Check: {0}'}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                            </Border>
+
+                                            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0">
                                                 <TextBlock Text="{Binding Notes}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                                             </Border>
                                         </StackPanel>

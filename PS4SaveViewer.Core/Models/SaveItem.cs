@@ -104,6 +104,8 @@ public sealed class SaveItem
 
     public bool CanDownloadFromPs4 => IsRemoteFtp && !string.IsNullOrWhiteSpace(RemoteHost) && !string.IsNullOrWhiteSpace(RemotePath);
 
+    public bool CanDelete => Format != SaveFormat.Ps4Ftp;
+
     public string FormattedSize => SaveFileEntry.FormatSize(TotalSizeBytes);
 
     public string LastModifiedLocal => LastModifiedUtc == DateTime.MinValue

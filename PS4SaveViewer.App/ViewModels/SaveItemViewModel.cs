@@ -5,12 +5,15 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PS4SaveViewer.Core.Models;
+using PS4SaveViewer.Core.Services;
 
 namespace PS4SaveViewer.App.ViewModels;
 
 public sealed class SaveItemViewModel : INotifyPropertyChanged
 {
     private ImageSource? _iconImage;
+    private string _userNote = string.Empty;
+    private SaveSyncInfo? _syncInfo;
 
     public SaveItemViewModel(SaveItem model)
     {
@@ -56,6 +59,62 @@ public sealed class SaveItemViewModel : INotifyPropertyChanged
     public bool CanOpenInExplorer => !Model.SavePath.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase);
     public bool CanSendToFakeUsb => Model.CanSendToFakeUsb;
     public bool CanDownloadFromPs4 => Model.CanDownloadFromPs4;
+    public bool CanDeleteSave => Model.CanDelete;
+    public string DeleteToolTip => CanDeleteSave
+        ? "Permanently delete this save"
+        : "Delete is supported for Fake USB and local saves. Use PS4 Save Management or Apollo for internal HDD saves.";
+
+    public string UserNote
+    {
+        get => _userNote;
+        set
+        {
+            string val = value ?? string.Empty;
+            if (_userNote == val) return;
+            _userNote = val;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasUserNote));
+        }
+    }
+
+    public bool HasUserNote => !string.IsNullOrWhiteSpace(_userNote);
+
+    public SaveSyncInfo? SyncInfo
+    {
+        get => _syncInfo;
+        set
+        {
+            _syncInfo = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSyncBadge));
+            OnPropertyChanged(nameof(SyncBadgeText));
+            OnPropertyChanged(nameof(SyncDetailText));
+            OnPropertyChanged(nameof(SyncBadgeBackground));
+            OnPropertyChanged(nameof(SyncBadgeForeground));
+        }
+    }
+
+    public bool HasSyncBadge => _syncInfo is not null && _syncInfo.Status != SaveSyncStatus.None;
+    public string SyncBadgeText => _syncInfo?.BadgeText ?? string.Empty;
+    public string SyncDetailText => _syncInfo?.DetailText ?? string.Empty;
+
+    public Brush SyncBadgeBackground => LookupBrush(_syncInfo?.Status switch
+    {
+        SaveSyncStatus.Synced => "BadgeDecryptedBg",
+        SaveSyncStatus.NewerOnPs4 => "BadgeUsBg",
+        SaveSyncStatus.NewerOnPc => "BadgeAsBg",
+        SaveSyncStatus.NotBackedUp => "BadgeEncryptedBg",
+        _ => "BadgeNeutralBg"
+    });
+
+    public Brush SyncBadgeForeground => LookupBrush(_syncInfo?.Status switch
+    {
+        SaveSyncStatus.Synced => "BadgeDecryptedFg",
+        SaveSyncStatus.NewerOnPs4 => "BadgeUsFg",
+        SaveSyncStatus.NewerOnPc => "BadgeAsFg",
+        SaveSyncStatus.NotBackedUp => "BadgeEncryptedFg",
+        _ => "BadgeNeutralFg"
+    });
 
     public string SfoHeaderSummary => Model.SfoDocument is null
         ? "No PARAM.SFO present (encrypted USB save or key-only item)."
@@ -116,6 +175,8 @@ public sealed class SaveItemViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(RegionBadgeForeground));
         OnPropertyChanged(nameof(FormatBadgeBackground));
         OnPropertyChanged(nameof(FormatBadgeForeground));
+        OnPropertyChanged(nameof(SyncBadgeBackground));
+        OnPropertyChanged(nameof(SyncBadgeForeground));
     }
 
     public ImageSource? IconImage

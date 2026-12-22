@@ -100,6 +100,52 @@ public static partial class Ps4FtpService
         return await ftp.DirectoryExistsAsync($"{FakeUsbApolloRoot}/{safeName}", ct);
     }
 
+    public static async Task<Dictionary<string, SaveItem>> InspectFakeUsbConflictsAsync(
+        string host,
+        int port,
+        IEnumerable<string> targetFolderNames,
+        TitleLookupService lookup,
+        CancellationToken ct = default)
+    {
+        var results = new Dictionary<string, SaveItem>(StringComparer.OrdinalIgnoreCase);
+        var uniqueNames = targetFolderNames
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Select(SanitizeRemoteFolderName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (uniqueNames.Count == 0) return results;
+
+        using var ftp = new Ps4FtpClient(host, port);
+        await ftp.ConnectAsync(ct: ct);
+
+        var rootEntries = await ftp.ListDirectoryAsync(FakeUsbApolloRoot, ct);
+        if (rootEntries.Count == 0) return results;
+
+        var existingDirs = new HashSet<string>(
+            rootEntries.Where(e => e.IsDirectory).Select(e => e.Name),
+            StringComparer.OrdinalIgnoreCase);
+
+        string cacheIconDir = GetFtpIconCacheDir();
+
+        foreach (string safeName in uniqueNames)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!existingDirs.Contains(safeName)) continue;
+
+            string dirPath = $"{FakeUsbApolloRoot}/{safeName}";
+            var allRemoteFiles = new List<(string RelPath, FtpEntry Entry)>();
+            await CollectRemoteFilesRecursiveAsync(ftp, dirPath, string.Empty, 0, allRemoteFiles, ct);
+
+            var item = await BuildFakeUsbSaveItemAsync(
+                ftp, host, port, dirPath, safeName, allRemoteFiles, cacheIconDir, lookup, allowFallbackWithoutSfo: true, ct);
+            if (item is not null)
+                results[safeName] = item;
+        }
+
+        return results;
+    }
+
     public static async Task<string> UploadDecryptedSaveToFakeUsbAsync(
         string host,
         int port,
@@ -201,9 +247,75 @@ public static partial class Ps4FtpService
 
             progress?.Report($"Downloading ({i + 1}/{save.Files.Count}): {relUnix}");
             await ftp.DownloadToFileAsync(remoteFile, localFile, ct);
+
+            if (fileEntry.LastModifiedUtc != DateTime.MinValue)
+            {
+                try { File.SetLastWriteTimeUtc(localFile, fileEntry.LastModifiedUtc); } catch { }
+            }
+        }
+
+        if (save.LastModifiedUtc != DateTime.MinValue)
+        {
+            try { Directory.SetLastWriteTimeUtc(targetFolder, save.LastModifiedUtc); } catch { }
         }
 
         return targetFolder;
+    }
+
+    public static async Task DeleteSaveAsync(SaveItem save, CancellationToken ct = default)
+    {
+        if (!save.CanDelete)
+            throw new InvalidOperationException("Internal PS4 HDD saves cannot be deleted safely over plain FTP.");
+
+        if (save.Format == SaveFormat.Ps4FakeUsbDecrypted)
+        {
+            if (string.IsNullOrWhiteSpace(save.RemoteHost) || string.IsNullOrWhiteSpace(save.RemotePath))
+                throw new InvalidOperationException("Missing remote FTP location.");
+
+            using var ftp = new Ps4FtpClient(save.RemoteHost, save.RemotePort);
+            await ftp.ConnectAsync(ct: ct);
+            await ftp.DeleteDirectoryRecursiveAsync(save.RemotePath, ct);
+            return;
+        }
+
+        if (save.Format == SaveFormat.Ps4FakeUsbEncrypted)
+        {
+            if (string.IsNullOrWhiteSpace(save.RemoteHost) || string.IsNullOrWhiteSpace(save.RemotePath))
+                throw new InvalidOperationException("Missing remote FTP location.");
+
+            using var ftp = new Ps4FtpClient(save.RemoteHost, save.RemotePort);
+            await ftp.ConnectAsync(ct: ct);
+            foreach (var file in save.Files)
+            {
+                string remoteFile = $"{save.RemotePath.TrimEnd('/')}/{file.RelativePath.TrimStart('/')}";
+                await ftp.DeleteFileAsync(remoteFile, ct);
+            }
+            return;
+        }
+
+        if (save.Format == SaveFormat.Decrypted)
+        {
+            if (Directory.Exists(save.SavePath))
+                Directory.Delete(save.SavePath, recursive: true);
+            return;
+        }
+
+        // Local EncryptedUsb / ParamSfoOnly / SealedKeyOnly: delete only the specific files belonging to this save
+        foreach (var file in save.Files)
+        {
+            if (File.Exists(file.FullPath))
+                File.Delete(file.FullPath);
+        }
+
+        if (save.Files.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(save.ParamSfoPath) && File.Exists(save.ParamSfoPath))
+                File.Delete(save.ParamSfoPath);
+            if (!string.IsNullOrWhiteSpace(save.SealedKeyPath) && File.Exists(save.SealedKeyPath))
+                File.Delete(save.SealedKeyPath);
+            if (!string.IsNullOrWhiteSpace(save.ContainerPath) && File.Exists(save.ContainerPath))
+                File.Delete(save.ContainerPath);
+        }
     }
 
     private static async Task ScanHddSavesCoreAsync(
@@ -361,68 +473,13 @@ public static partial class Ps4FtpService
             var allRemoteFiles = new List<(string RelPath, FtpEntry Entry)>();
             await CollectRemoteFilesRecursiveAsync(ftp, dirPath, string.Empty, 0, allRemoteFiles, ct);
 
-            var sfoFile = allRemoteFiles.FirstOrDefault(f =>
-                f.RelPath.Equals("sce_sys/param.sfo", StringComparison.OrdinalIgnoreCase) ||
-                f.RelPath.Equals("param.sfo", StringComparison.OrdinalIgnoreCase));
-
-            if (sfoFile.Entry is not null)
+            string folderName = dirPath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "Save";
+            var item = await BuildFakeUsbSaveItemAsync(
+                ftp, host, port, dirPath, folderName, allRemoteFiles, cacheIconDir, lookup, allowFallbackWithoutSfo: false, ct);
+            if (item is not null)
             {
-                SfoDocument? sfo = await TryDownloadSfoAsync(ftp, $"{dirPath}/{sfoFile.RelPath}", ct);
-                if (sfo is not null)
-                {
-                    var iconFile = allRemoteFiles.FirstOrDefault(f =>
-                        f.RelPath.Equals("sce_sys/icon0.png", StringComparison.OrdinalIgnoreCase) ||
-                        f.RelPath.Equals("icon0.png", StringComparison.OrdinalIgnoreCase));
-
-                    string? localIcon = null;
-                    if (iconFile.Entry is not null)
-                    {
-                        string hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(dirPath)))[..10];
-                        localIcon = await TryDownloadIconAsync(
-                            ftp,
-                            $"{dirPath}/{iconFile.RelPath}",
-                            Path.Combine(cacheIconDir, $"fakeusb_{hash}.png"),
-                            ct);
-                    }
-
-                    string folderName = dirPath.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "Save";
-                    string titleId = sfo.TitleId ?? SaveScannerService.InferTitleIdFromPath(dirPath) ?? "UNKNOWN";
-                    string accountId = sfo.AccountIdHex ?? "Not specified";
-
-                    var item = new SaveItem
-                    {
-                        Id = $"FAKEUSB:{host}:{port}{dirPath}",
-                        Format = SaveFormat.Ps4FakeUsbDecrypted,
-                        TitleId = titleId,
-                        GameName = sfo.MainTitle ?? titleId,
-                        SfoMainTitle = sfo.MainTitle ?? string.Empty,
-                        Subtitle = sfo.SubTitle ?? string.Empty,
-                        Detail = sfo.Detail ?? string.Empty,
-                        AccountId = accountId,
-                        AccountIdSource = sfo.AccountIdHex is not null ? "PARAM.SFO (Fake USB)" : "Unavailable",
-                        SaveDirectoryName = !string.IsNullOrWhiteSpace(sfo.SaveDataDirectory) ? sfo.SaveDataDirectory! : folderName,
-                        TotalSizeBytes = allRemoteFiles.Sum(f => f.Entry.SizeBytes),
-                        LastModifiedUtc = allRemoteFiles.Count > 0 ? allRemoteFiles.Max(f => f.Entry.ModifiedUtc) : DateTime.MinValue,
-                        SavePath = $"ftp://{host}:{port}{dirPath}",
-                        RemoteHost = host,
-                        RemotePort = port,
-                        RemotePath = dirPath,
-                        IconPath = localIcon,
-                        SfoDocument = sfo,
-                        Files = allRemoteFiles.Select(f => new SaveFileEntry
-                        {
-                            RelativePath = f.RelPath,
-                            FullPath = $"ftp://{host}:{port}{dirPath}/{f.RelPath}",
-                            SizeBytes = f.Entry.SizeBytes,
-                            LastModifiedUtc = f.Entry.ModifiedUtc
-                        }).OrderBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase).ToList(),
-                        Notes = $"Decrypted save stored in PS4 Fake USB ({dirPath}). You can download it back to PC or import it inside Apollo."
-                    };
-
-                    TitleLookupService.ApplyMetadataToSave(item, lookup.LookupLocal(titleId));
-                    results.Add(item);
-                    return;
-                }
+                results.Add(item);
+                return;
             }
         }
 
@@ -430,6 +487,81 @@ public static partial class Ps4FtpService
         {
             await ScanFakeUsbApolloDirAsync(ftp, host, port, $"{dirPath}/{sub.Name}", depth + 1, cacheIconDir, lookup, results, ct);
         }
+    }
+
+    private static async Task<SaveItem?> BuildFakeUsbSaveItemAsync(
+        Ps4FtpClient ftp,
+        string host,
+        int port,
+        string dirPath,
+        string folderName,
+        List<(string RelPath, FtpEntry Entry)> allRemoteFiles,
+        string cacheIconDir,
+        TitleLookupService lookup,
+        bool allowFallbackWithoutSfo,
+        CancellationToken ct)
+    {
+        var sfoFile = allRemoteFiles.FirstOrDefault(f =>
+            f.RelPath.Equals("sce_sys/param.sfo", StringComparison.OrdinalIgnoreCase) ||
+            f.RelPath.Equals("param.sfo", StringComparison.OrdinalIgnoreCase));
+
+        SfoDocument? sfo = sfoFile.Entry is not null
+            ? await TryDownloadSfoAsync(ftp, $"{dirPath}/{sfoFile.RelPath}", ct)
+            : null;
+
+        if (sfo is null && !allowFallbackWithoutSfo)
+            return null;
+
+        var iconFile = allRemoteFiles.FirstOrDefault(f =>
+            f.RelPath.Equals("sce_sys/icon0.png", StringComparison.OrdinalIgnoreCase) ||
+            f.RelPath.Equals("icon0.png", StringComparison.OrdinalIgnoreCase));
+
+        string? localIcon = null;
+        if (iconFile.Entry is not null)
+        {
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(dirPath)))[..10];
+            localIcon = await TryDownloadIconAsync(
+                ftp,
+                $"{dirPath}/{iconFile.RelPath}",
+                Path.Combine(cacheIconDir, $"fakeusb_{hash}.png"),
+                ct);
+        }
+
+        string titleId = sfo?.TitleId ?? SaveScannerService.InferTitleIdFromPath(dirPath) ?? "UNKNOWN";
+        string accountId = sfo?.AccountIdHex ?? "Not specified";
+
+        var item = new SaveItem
+        {
+            Id = $"FAKEUSB:{host}:{port}{dirPath}",
+            Format = SaveFormat.Ps4FakeUsbDecrypted,
+            TitleId = titleId,
+            GameName = sfo?.MainTitle ?? (sfo is null ? folderName : titleId),
+            SfoMainTitle = sfo?.MainTitle ?? string.Empty,
+            Subtitle = sfo?.SubTitle ?? string.Empty,
+            Detail = sfo?.Detail ?? string.Empty,
+            AccountId = accountId,
+            AccountIdSource = sfo?.AccountIdHex is not null ? "PARAM.SFO (Fake USB)" : "Unavailable",
+            SaveDirectoryName = !string.IsNullOrWhiteSpace(sfo?.SaveDataDirectory) ? sfo!.SaveDataDirectory! : folderName,
+            TotalSizeBytes = allRemoteFiles.Sum(f => f.Entry.SizeBytes),
+            LastModifiedUtc = allRemoteFiles.Count > 0 ? allRemoteFiles.Max(f => f.Entry.ModifiedUtc) : DateTime.MinValue,
+            SavePath = $"ftp://{host}:{port}{dirPath}",
+            RemoteHost = host,
+            RemotePort = port,
+            RemotePath = dirPath,
+            IconPath = localIcon,
+            SfoDocument = sfo,
+            Files = allRemoteFiles.Select(f => new SaveFileEntry
+            {
+                RelativePath = f.RelPath,
+                FullPath = $"ftp://{host}:{port}{dirPath}/{f.RelPath}",
+                SizeBytes = f.Entry.SizeBytes,
+                LastModifiedUtc = f.Entry.ModifiedUtc
+            }).OrderBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase).ToList(),
+            Notes = $"Decrypted save stored in PS4 Fake USB ({dirPath}). You can download it back to PC or import it inside Apollo."
+        };
+
+        TitleLookupService.ApplyMetadataToSave(item, lookup.LookupLocal(titleId));
+        return item;
     }
 
     private static async Task ScanFakeUsbSaveDataDirAsync(
@@ -671,6 +803,25 @@ public static partial class Ps4FtpService
             trimmed = trimmed.Replace(c, '_');
         trimmed = trimmed.Trim('.');
         return string.IsNullOrWhiteSpace(trimmed) ? "PS4_SAVE" : trimmed;
+    }
+
+    public static string BuildFakeUsbTargetFolderName(SaveItem save)
+    {
+        string raw = !string.IsNullOrWhiteSpace(save.SaveDirectoryName)
+            ? save.SaveDirectoryName
+            : Path.GetFileName(save.SavePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        if (string.IsNullOrWhiteSpace(raw))
+            raw = save.TitleId;
+
+        if (!string.IsNullOrWhiteSpace(save.TitleId) &&
+            !string.Equals(save.TitleId, "UNKNOWN", StringComparison.OrdinalIgnoreCase) &&
+            !raw.Contains(save.TitleId, StringComparison.OrdinalIgnoreCase))
+        {
+            raw = $"{save.TitleId}_{raw}";
+        }
+
+        return SanitizeRemoteFolderName(raw);
     }
 
     private static string SanitizeLocalFolderName(string input)

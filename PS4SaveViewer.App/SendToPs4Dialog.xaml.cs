@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using PS4SaveViewer.App.Themes;
+using PS4SaveViewer.App.ViewModels;
+using PS4SaveViewer.Core.Models;
 using PS4SaveViewer.Core.Services;
 
 namespace PS4SaveViewer.App;
@@ -11,16 +13,25 @@ namespace PS4SaveViewer.App;
 public partial class SendToPs4Dialog : Window
 {
     private readonly string _localSaveFolder;
+    private readonly SaveItemViewModel? _incomingSave;
+    private readonly TitleLookupService _lookup;
     private bool _isUploading;
 
     public string UploadedRemotePath { get; private set; } = string.Empty;
 
-    public SendToPs4Dialog(string displayTitle, string localSaveFolder, string defaultFolderName)
+    public SendToPs4Dialog(
+        string displayTitle,
+        string localSaveFolder,
+        string defaultFolderName,
+        SaveItemViewModel? incomingSave = null,
+        TitleLookupService? lookup = null)
     {
         InitializeComponent();
         SourceInitialized += (_, _) => ThemeManager.ApplyTitleBarTheme(this);
 
         _localSaveFolder = localSaveFolder;
+        _incomingSave = incomingSave;
+        _lookup = lookup ?? new TitleLookupService();
         SaveSummaryText.Text = $"Save: {displayTitle}";
 
         if (!string.IsNullOrWhiteSpace(ThemeManager.LastPs4Host))
@@ -74,25 +85,31 @@ public partial class SendToPs4Dialog : Window
 
         try
         {
-            bool exists = await Ps4FtpService.FakeUsbFolderExistsAsync(host, port, folderName);
+            var conflicts = await Ps4FtpService.InspectFakeUsbConflictsAsync(host, port, new[] { folderName }, _lookup);
             bool overwrite = false;
-            if (exists)
+            if (conflicts.TryGetValue(folderName, out var existingSave))
             {
                 SetBusy(false);
-                var choice = MessageBox.Show(
-                    this,
-                    $"A folder named '{folderName}' already exists in {Ps4FtpService.FakeUsbApolloRoot}/.\n\nClick Yes to overwrite it cleanly (replaces old files), or No to choose a different folder name.",
-                    "Save Already Exists in Fake USB",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
+                var incomingVm = ResolveIncomingViewModel(folderName);
+                var conflict = new OverwriteConflictItem(
+                    incomingVm,
+                    new SaveItemViewModel(existingSave),
+                    folderName,
+                    isCompact: false);
 
-                if (choice != MessageBoxResult.Yes)
+                var conflictDialog = new OverwriteConflictDialog(new[] { conflict }, allowSkipExisting: false)
+                {
+                    Owner = this
+                };
+
+                if (conflictDialog.ShowDialog() != true || conflictDialog.Decision != OverwriteDecision.OverwriteAll)
                 {
                     SetStatus("Choose a different folder name or click Send again to overwrite.", isError: false);
                     FolderNameTextBox.Focus();
                     FolderNameTextBox.SelectAll();
                     return;
                 }
+
                 overwrite = true;
                 SetBusy(true, $"Replacing {folderName} on PS4...");
             }
@@ -116,6 +133,28 @@ public partial class SendToPs4Dialog : Window
         {
             SetBusy(false);
         }
+    }
+
+    private SaveItemViewModel ResolveIncomingViewModel(string folderName)
+    {
+        if (_incomingSave is not null)
+            return _incomingSave;
+
+        var scanned = new SaveScannerService(_lookup)
+            .ScanPaths(new[] { _localSaveFolder })
+            .FirstOrDefault(s => s.Format == SaveFormat.Decrypted);
+        if (scanned is not null)
+            return new SaveItemViewModel(scanned);
+
+        return new SaveItemViewModel(new SaveItem
+        {
+            Id = $"LOCAL:{_localSaveFolder}",
+            Format = SaveFormat.Decrypted,
+            SavePath = _localSaveFolder,
+            GameName = folderName,
+            SaveDirectoryName = folderName,
+            LastModifiedUtc = Directory.Exists(_localSaveFolder) ? Directory.GetLastWriteTimeUtc(_localSaveFolder) : DateTime.UtcNow
+        });
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -25,6 +26,9 @@ internal static class Program
         Run("SaveScannerService scans encrypted USB & decrypted saves", TestSaveScanner);
         Run("SaveExporter exports text, JSON, and CSV", TestSaveExporter);
         await RunAsync("Ps4FtpService parses FTP listings and scans mock PS4 FTP", TestPs4FtpService);
+        await RunAsync("SaveArchiveService creates backup ZIP, extracts saves, and blocks Zip-Slip", TestSaveArchiveService);
+        Run("SaveNotesService persists per-save notes to JSON", TestSaveNotesService);
+        Run("SaveSyncService compares active saves against PC backup folder", TestSaveSyncService);
 
         Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -427,16 +431,222 @@ internal static class Program
             Assert(fSave.CanDownloadFromPs4, "Fake USB save should be downloadable");
             Assert(!string.IsNullOrEmpty(fSave.IconPath), "Expected Fake USB icon0.png downloaded");
 
+            var conflicts = await Ps4FtpService.InspectFakeUsbConflictsAsync(
+                "127.0.0.1",
+                ftpServer.Port,
+                new[] { "CUSA00411_00", "DOES_NOT_EXIST" },
+                lookup);
+            Assert(conflicts.Count == 1 && conflicts.ContainsKey("CUSA00411_00"), "Expected conflict detection for CUSA00411_00 only");
+            Assert(conflicts["CUSA00411_00"].TotalSizeBytes > 0 && !string.IsNullOrEmpty(conflicts["CUSA00411_00"].IconPath), "Expected conflict metadata & icon");
+
             string downloadRoot = Path.Combine(tempCache, "downloaded");
             string downloadedFolder = await Ps4FtpService.DownloadRemoteSaveToPcAsync(fSave, downloadRoot);
-            Assert(File.Exists(Path.Combine(downloadedFolder, "world.dat")), "Downloaded world.dat missing");
-            Assert(File.ReadAllText(Path.Combine(downloadedFolder, "world.dat")) == "MODDED_WORLD", "Downloaded payload mismatch");
+            string downloadedWorld = Path.Combine(downloadedFolder, "world.dat");
+            Assert(File.Exists(downloadedWorld), "Downloaded world.dat missing");
+            Assert(File.ReadAllText(downloadedWorld) == "MODDED_WORLD", "Downloaded payload mismatch");
             Assert(File.Exists(Path.Combine(downloadedFolder, "sce_sys", "param.sfo")), "Downloaded sce_sys/param.sfo missing");
+            if (fSave.LastModifiedUtc != DateTime.MinValue)
+            {
+                var worldEntry = fSave.Files.First(f => f.RelativePath.EndsWith("world.dat", StringComparison.OrdinalIgnoreCase));
+                Assert(Math.Abs((File.GetLastWriteTimeUtc(downloadedWorld) - worldEntry.LastModifiedUtc).TotalSeconds) <= 2,
+                    "Downloaded file did not preserve remote LastModifiedUtc");
+            }
+
+            // Test deleting Fake USB save over FTP and local downloaded decrypted save
+            await Ps4FtpService.DeleteSaveAsync(fSave);
+            Assert(!await Ps4FtpService.FakeUsbFolderExistsAsync("127.0.0.1", ftpServer.Port, "CUSA00411_00"), "Fake USB save was not deleted");
+
+            var localScanned = new SaveScannerService(lookup).ScanPaths(new[] { downloadedFolder });
+            Assert(localScanned.Count == 1, "Expected 1 local downloaded save");
+            Assert(Ps4FtpService.BuildFakeUsbTargetFolderName(new SaveItem
+            {
+                Id = "t1",
+                SavePath = "C:\\Saves\\SLOT01",
+                TitleId = "CUSA00411",
+                SaveDirectoryName = "SLOT01"
+            }) == "CUSA00411_SLOT01", "Expected TitleId_Slot target folder name");
+            Assert(Ps4FtpService.BuildFakeUsbTargetFolderName(new SaveItem
+            {
+                Id = "t2",
+                SavePath = "C:\\Saves\\CUSA00411_SLOT01",
+                TitleId = "CUSA00411",
+                SaveDirectoryName = "CUSA00411_SLOT01"
+            }) == "CUSA00411_SLOT01", "Should not duplicate TitleId prefix in target folder name");
+
+            await Ps4FtpService.DeleteSaveAsync(localScanned[0]);
+            Assert(!Directory.Exists(downloadedFolder), "Local save folder was not deleted");
         }
         finally
         {
             if (Directory.Exists(tempCache))
                 Directory.Delete(tempCache, recursive: true);
+        }
+    }
+
+    private static async Task TestSaveArchiveService()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"ps4sv_arch_{Guid.NewGuid():N}");
+        try
+        {
+            string saveDir = Path.Combine(tempRoot, "CUSA00411_00");
+            Directory.CreateDirectory(Path.Combine(saveDir, "sce_sys"));
+            await File.WriteAllBytesAsync(
+                Path.Combine(saveDir, "sce_sys", "param.sfo"),
+                BuildSyntheticSfo(0x1122334455667788, "Minecraft", "Survival", "World 1", "WORLD01", 8, 1));
+            await File.WriteAllTextAsync(Path.Combine(saveDir, "world.dat"), "ZIP_WORLD");
+
+            var lookup = new TitleLookupService(
+                Path.Combine(tempRoot, "cache"),
+                new HttpClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
+            var scanned = new SaveScannerService(lookup).ScanPaths(new[] { saveDir });
+            Assert(scanned.Count == 1, "Expected 1 scanned save for archive test");
+
+            string suggestedName = SaveArchiveService.BuildOrganizedZipFileName(scanned[0]);
+            Assert(suggestedName.Contains("CUSA00411") && suggestedName.EndsWith(".zip"), $"Unexpected ZIP name: {suggestedName}");
+
+            string zipPath = Path.Combine(tempRoot, "backups", suggestedName);
+            await SaveArchiveService.CreateBackupZipAsync(scanned[0], zipPath);
+            Assert(File.Exists(zipPath), "Backup ZIP was not created");
+
+            string extractDir = Path.Combine(tempRoot, "extracted");
+            var extracted = SaveArchiveService.ExtractDecryptedSavesFromZip(zipPath, extractDir);
+            Assert(extracted.Count == 1, $"Expected 1 extracted save, got {extracted.Count}");
+            Assert(extracted[0].TitleId == "CUSA00411", $"Unexpected TitleId: {extracted[0].TitleId}");
+            Assert(File.ReadAllText(Path.Combine(extracted[0].SaveFolder, "world.dat")) == "ZIP_WORLD", "Extracted payload mismatch");
+
+            // Group backup ZIP containing multiple saves
+            string saveDir2 = Path.Combine(tempRoot, "CUSA00411_01");
+            Directory.CreateDirectory(Path.Combine(saveDir2, "sce_sys"));
+            await File.WriteAllBytesAsync(
+                Path.Combine(saveDir2, "sce_sys", "param.sfo"),
+                BuildSyntheticSfo(0x1122334455667788, "Minecraft", "Creative", "World 2", "WORLD02", 8, 2));
+            await File.WriteAllTextAsync(Path.Combine(saveDir2, "world.dat"), "ZIP_WORLD_2");
+
+            var bothScanned = new SaveScannerService(lookup).ScanPaths(new[] { saveDir, saveDir2 });
+            string groupZip = Path.Combine(tempRoot, "backups", SaveArchiveService.BuildGroupBackupZipFileName("Minecraft", "CUSA00411", "MULTI", bothScanned.Count));
+            await SaveArchiveService.CreateGroupBackupZipAsync(bothScanned, groupZip);
+            var groupExtracted = SaveArchiveService.ExtractDecryptedSavesFromZip(groupZip, Path.Combine(tempRoot, "group_extracted"));
+            Assert(groupExtracted.Count == 2, $"Expected 2 saves extracted from group ZIP, got {groupExtracted.Count}");
+
+            // Verify Zip-Slip traversal protection
+            string slipZip = Path.Combine(tempRoot, "slip.zip");
+            using (var archive = ZipFile.Open(slipZip, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("../../evil.txt");
+                using var sw = new StreamWriter(entry.Open());
+                sw.Write("bad");
+            }
+
+            bool rejected = false;
+            try
+            {
+                SaveArchiveService.ExtractDecryptedSavesFromZip(slipZip, Path.Combine(tempRoot, "slip_out"));
+            }
+            catch (InvalidDataException)
+            {
+                rejected = true;
+            }
+            Assert(rejected, "Expected Zip-Slip entry to throw InvalidDataException");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static void TestSaveNotesService()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"ps4sv_notes_{Guid.NewGuid():N}");
+        try
+        {
+            var save = new SaveItem
+            {
+                Id = "save-id-1",
+                SavePath = Path.Combine(tempRoot, "CUSA00411_SLOT01"),
+                TitleId = "CUSA00411",
+                SaveDirectoryName = "SLOT01",
+                GameName = "Minecraft"
+            };
+
+            var notes1 = new SaveNotesService(tempRoot);
+            Assert(notes1.GetNote(save) == string.Empty, "Expected empty initial note");
+            notes1.SetNote(save, "  Ready for boss fight  ");
+
+            var notes2 = new SaveNotesService(tempRoot);
+            Assert(notes2.GetNote(save) == "Ready for boss fight", "Note did not persist across service instances");
+
+            notes2.SetNote(save, "   ");
+            var notes3 = new SaveNotesService(tempRoot);
+            Assert(notes3.GetNote(save) == string.Empty, "Cleared note was not removed");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static void TestSaveSyncService()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"ps4sv_sync_{Guid.NewGuid():N}");
+        try
+        {
+            string backupRoot = Path.Combine(tempRoot, "pc_backups");
+            DateTime baseTime = DateTime.UtcNow.AddHours(-2);
+
+            void CreateBackupSave(string titleId, string slot, DateTime lastWriteUtc)
+            {
+                string folder = Path.Combine(backupRoot, $"{titleId}_{slot}");
+                string sfoPath = Path.Combine(folder, "sce_sys", "param.sfo");
+                Directory.CreateDirectory(Path.GetDirectoryName(sfoPath)!);
+                File.WriteAllBytes(sfoPath, BuildSyntheticSfo(1, titleId, slot, "Detail", slot, 4, 0));
+                File.SetLastWriteTimeUtc(sfoPath, lastWriteUtc);
+                Directory.SetLastWriteTimeUtc(folder, lastWriteUtc);
+            }
+
+            CreateBackupSave("CUSA00001", "SLOT1", baseTime);
+            CreateBackupSave("CUSA00002", "SLOT2", baseTime.AddMinutes(-15));
+            CreateBackupSave("CUSA00003", "SLOT3", baseTime.AddMinutes(15));
+            CreateBackupSave("CUSA00005", "SLOT5", baseTime);
+            long sfoSize5 = new FileInfo(Path.Combine(backupRoot, "CUSA00005_SLOT5", "sce_sys", "param.sfo")).Length;
+
+            var activeSaves = new[]
+            {
+                new SaveItem { Id = "1", SavePath = "ftp://127.0.0.1/SLOT1", Format = SaveFormat.Ps4FakeUsbDecrypted, TitleId = "CUSA00001", SaveDirectoryName = "SLOT1", LastModifiedUtc = baseTime.AddSeconds(30) },
+                new SaveItem { Id = "2", SavePath = "ftp://127.0.0.1/SLOT2", Format = SaveFormat.Ps4FakeUsbDecrypted, TitleId = "CUSA00002", SaveDirectoryName = "SLOT2", LastModifiedUtc = baseTime },
+                new SaveItem { Id = "3", SavePath = "ftp://127.0.0.1/SLOT3", Format = SaveFormat.Ps4FakeUsbDecrypted, TitleId = "CUSA00003", SaveDirectoryName = "SLOT3", LastModifiedUtc = baseTime },
+                new SaveItem { Id = "4", SavePath = "ftp://127.0.0.1/SLOT4", Format = SaveFormat.Ps4FakeUsbDecrypted, TitleId = "CUSA00004", SaveDirectoryName = "SLOT4", LastModifiedUtc = baseTime },
+                new SaveItem
+                {
+                    Id = "5",
+                    SavePath = "ftp://127.0.0.1/SLOT5",
+                    Format = SaveFormat.Ps4FakeUsbDecrypted,
+                    TitleId = "CUSA00005",
+                    SaveDirectoryName = "SLOT5",
+                    LastModifiedUtc = baseTime.AddHours(-8),
+                    Files = new List<SaveFileEntry>
+                    {
+                        new SaveFileEntry { RelativePath = "sce_sys/param.sfo", FullPath = "ftp://127.0.0.1/SLOT5/sce_sys/param.sfo", SizeBytes = sfoSize5 }
+                    }
+                }
+            };
+
+            var lookup = new TitleLookupService(
+                Path.Combine(tempRoot, "cache"),
+                new HttpClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
+
+            var results = SaveSyncService.CompareWithBackupFolder(activeSaves, backupRoot, lookup);
+            Assert(results["1"].Status == SaveSyncStatus.Synced, $"Expected Synced, got {results["1"].Status}");
+            Assert(results["2"].Status == SaveSyncStatus.NewerOnPs4, $"Expected NewerOnPs4, got {results["2"].Status}");
+            Assert(results["3"].Status == SaveSyncStatus.NewerOnPc, $"Expected NewerOnPc, got {results["3"].Status}");
+            Assert(results["4"].Status == SaveSyncStatus.NotBackedUp, $"Expected NotBackedUp, got {results["4"].Status}");
+            Assert(results["5"].Status == SaveSyncStatus.Synced, $"Expected Synced on matching file sizes despite 8h clock skew, got {results["5"].Status}");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
         }
     }
 
