@@ -5,7 +5,10 @@ public enum SaveFormat
     Decrypted,
     EncryptedUsb,
     ParamSfoOnly,
-    SealedKeyOnly
+    SealedKeyOnly,
+    Ps4Ftp,
+    Ps4FakeUsbDecrypted,
+    Ps4FakeUsbEncrypted
 }
 
 public sealed class SaveFileEntry
@@ -56,6 +59,9 @@ public sealed class SaveItem
     public DateTime LastModifiedUtc { get; set; }
 
     public required string SavePath { get; init; }
+    public string? RemoteHost { get; init; }
+    public int RemotePort { get; init; }
+    public string? RemotePath { get; init; }
     public string? ParamSfoPath { get; init; }
     public string? IconPath { get; set; }
     public string? SealedKeyPath { get; init; }
@@ -72,6 +78,9 @@ public sealed class SaveItem
         SaveFormat.EncryptedUsb => "Encrypted USB Save",
         SaveFormat.ParamSfoOnly => "PARAM.SFO Only",
         SaveFormat.SealedKeyOnly => "Sealed Key (.bin)",
+        SaveFormat.Ps4Ftp => "PS4 HDD (FTP)",
+        SaveFormat.Ps4FakeUsbDecrypted => "Fake USB (Decrypted)",
+        SaveFormat.Ps4FakeUsbEncrypted => "Fake USB (Encrypted)",
         _ => "Unknown"
     };
 
@@ -81,10 +90,19 @@ public sealed class SaveItem
         SaveFormat.EncryptedUsb => "ENCRYPTED",
         SaveFormat.ParamSfoOnly => "SFO",
         SaveFormat.SealedKeyOnly => "KEY .BIN",
+        SaveFormat.Ps4Ftp => "PS4 HDD",
+        SaveFormat.Ps4FakeUsbDecrypted => "FAKE USB",
+        SaveFormat.Ps4FakeUsbEncrypted => "FAKE USB",
         _ => "UNKNOWN"
     };
 
-    public bool IsEncrypted => Format is SaveFormat.EncryptedUsb or SaveFormat.SealedKeyOnly;
+    public bool IsEncrypted => Format is SaveFormat.EncryptedUsb or SaveFormat.SealedKeyOnly or SaveFormat.Ps4Ftp or SaveFormat.Ps4FakeUsbEncrypted;
+
+    public bool IsRemoteFtp => Format is SaveFormat.Ps4Ftp or SaveFormat.Ps4FakeUsbDecrypted or SaveFormat.Ps4FakeUsbEncrypted;
+
+    public bool CanSendToFakeUsb => Format == SaveFormat.Decrypted && Directory.Exists(SavePath);
+
+    public bool CanDownloadFromPs4 => IsRemoteFtp && !string.IsNullOrWhiteSpace(RemoteHost) && !string.IsNullOrWhiteSpace(RemotePath);
 
     public string FormattedSize => SaveFileEntry.FormatSize(TotalSizeBytes);
 

@@ -1,0 +1,87 @@
+<Window x:Class="PS4SaveViewer.App.SendToPs4Dialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Send Decrypted Save to PS4 (Fake USB)"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="500"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Border Padding="22">
+        <StackPanel>
+            <TextBlock Text="Send Decrypted Save to PS4" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock x:Name="SaveSummaryText"
+                       FontSize="12.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,4,0,16"
+                       TextWrapping="Wrap" />
+
+            <!-- IP & Port -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="110" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="PS4 IP Address" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                    <TextBox x:Name="IpTextBox"
+                             Style="{StaticResource AdaptiveTextBoxStyle}"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             TextChanged="Input_Changed" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="FTP Port" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                    <TextBox x:Name="PortTextBox"
+                             Style="{StaticResource AdaptiveTextBoxStyle}"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             Text="2121"
+                             TextChanged="Input_Changed" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Target Folder Name -->
+            <TextBlock Text="Folder Name in Fake USB" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+            <TextBox x:Name="FolderNameTextBox"
+                     Style="{StaticResource AdaptiveTextBoxStyle}"
+                     FontFamily="Consolas"
+                     FontSize="13"
+                     TextChanged="Input_Changed" />
+            <TextBlock x:Name="RemotePathPreviewText"
+                       FontFamily="Consolas"
+                       FontSize="11"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       Margin="2,5,0,14"
+                       TextTrimming="CharacterEllipsis" />
+
+            <!-- Status / Progress -->
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="11,9"
+                    Margin="0,0,0,18">
+                <StackPanel>
+                    <TextBlock x:Name="StatusText"
+                               Text="Uploads this decrypted save into /data/fakeusb/PS4/APOLLO/ so Apollo Save Tool sees it under USB Saves."
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <ProgressBar x:Name="BusyBar" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Buttons -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Click="Cancel_Click" Width="88" Margin="0,0,10,0" />
+                <Button x:Name="SendButton" Content="Send to Fake USB" Style="{StaticResource PrimaryButtonStyle}" Click="Send_Click" MinWidth="135" IsDefault="True" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

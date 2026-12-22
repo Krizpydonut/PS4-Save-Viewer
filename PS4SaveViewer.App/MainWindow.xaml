@@ -37,6 +37,99 @@
             <Setter Property="Margin" Value="0,0,0,14" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+
+        <Style x:Key="SegmentToggleStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <DataTemplate x:Key="SaveCardTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="86" />
+                    <ColumnDefinition Width="11" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 16:9 Icon -->
+                <Border Grid.Column="0" Width="86" Height="48" CornerRadius="6" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                    <Grid>
+                        <TextBlock Text="PS4" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                        <Image Source="{Binding IconImage}" Stretch="Uniform"
+                               Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                    </Grid>
+                </Border>
+
+                <!-- Metadata -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding GameName}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding DisplaySubtitle}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,5" />
+
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                        <Border Background="{Binding RegionBadgeBackground}" CornerRadius="4" Padding="5,1" Margin="0,0,5,0">
+                            <TextBlock Text="{Binding RegionCode}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
+                        </Border>
+                        <Border Background="{Binding FormatBadgeBackground}" CornerRadius="4" Padding="5,1">
+                            <TextBlock Text="{Binding FormatBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding FormatBadgeForeground}" />
+                        </Border>
+                    </WrapPanel>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="SaveListItemStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Card"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="10"
+                                Cursor="Hand">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgSelectedBrush}" />
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderSelectedBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid>
@@ -68,8 +161,39 @@
                     <TextBlock Text="PS4 Save Viewer" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
                 </StackPanel>
 
+                <!-- Active PS4 FTP Account Indicator -->
+                <Border Grid.Column="1"
+                        Visibility="{Binding IsFtpConnected, Converter={StaticResource BoolToVis}}"
+                        Background="{DynamicResource AccentSoftBrush}"
+                        CornerRadius="6"
+                        Padding="10,4.5"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Left"
+                        Margin="16,0,12,0"
+                        ToolTip="{Binding FtpConnectionTooltip}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="#22C55E" Margin="0,0,7,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding FtpAccountIndicator}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,8,0" />
+                    <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,6,0" />
+                    <Button Content="+"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="SendFolderToPs4_Click"
+                            Width="34"
+                            Padding="0,3"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            Margin="0,0,8,0"
+                            ToolTip="Send decrypted save files to PS4 (/data/fakeusb/PS4/APOLLO)" />
+                    <Button Content="Connect PS4" Style="{StaticResource SecondaryButtonStyle}" Click="ConnectPs4_Click" Margin="0,0,8,0" ToolTip="Connect to a jailbroken PS4 over FTP to view saves" />
                     <Button Content="Scan Drives" Style="{StaticResource SecondaryButtonStyle}" Click="ScanDrives_Click" Margin="0,0,8,0" ToolTip="Scan connected drives for PS4 saves" />
                     <Button x:Name="MoreMenuButton"
                             Content="•••"
@@ -139,87 +263,153 @@
                             <ComboBox Grid.Column="2" ItemsSource="{Binding FormatFilterOptions}" SelectedItem="{Binding SelectedFormatFilter}" />
                         </Grid>
 
-                        <TextBlock Text="{Binding CountSummary}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,0" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding CountSummary}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="2,0,8,0" TextTrimming="CharacterEllipsis" />
+                            <Border Grid.Column="1" Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="7" Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="All Saves"
+                                                 GroupName="SaveViewMode"
+                                                 Style="{StaticResource SegmentToggleStyle}"
+                                                 IsChecked="{Binding IsFlatMode, Mode=OneWay}"
+                                                 Click="FlatMode_Click" />
+                                    <RadioButton Content="By Game"
+                                                 GroupName="SaveViewMode"
+                                                 Style="{StaticResource SegmentToggleStyle}"
+                                                 IsChecked="{Binding IsGroupedByGame, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
                     </StackPanel>
 
-                    <!-- Save List -->
+                    <!-- Mode 1: Flat Save List -->
                     <ListBox Grid.Row="1"
+                             Visibility="{Binding IsFlatMode, Converter={StaticResource BoolToVis}}"
                              ItemsSource="{Binding FilteredSaves}"
                              SelectedItem="{Binding SelectedSave}"
+                             ItemContainerStyle="{StaticResource SaveListItemStyle}"
+                             ItemTemplate="{StaticResource SaveCardTemplate}"
                              Background="Transparent"
                              BorderThickness="0"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             Padding="10,0,10,12">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,0,0,6" />
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="Card"
-                                                    Background="{DynamicResource BgSurfaceBrush}"
-                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="9"
-                                                    Padding="10"
-                                                    Cursor="Hand">
-                                                <ContentPresenter />
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgHoverBrush}" />
-                                                </Trigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgSelectedBrush}" />
-                                                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderSelectedBrush}" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
+                             Padding="10,0,10,12" />
 
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="86" />
-                                        <ColumnDefinition Width="11" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
+                    <!-- Mode 2: Grouped Games List -->
+                    <ScrollViewer Grid.Row="1"
+                                  Visibility="{Binding ShowGroupList, Converter={StaticResource BoolToVis}}"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="10,0,10,12">
+                        <ItemsControl ItemsSource="{Binding GameGroups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Click="GameGroupCard_Click"
+                                            Tag="{Binding}"
+                                            Margin="0,0,0,6"
+                                            Cursor="Hand"
+                                            HorizontalContentAlignment="Stretch">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Card"
+                                                        Background="{DynamicResource BgSurfaceBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="9"
+                                                        Padding="10">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="86" />
+                                                            <ColumnDefinition Width="11" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
 
-                                    <!-- 16:9 Icon -->
-                                    <Border Grid.Column="0" Width="86" Height="48" CornerRadius="6" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
-                                        <Grid>
-                                            <TextBlock Text="PS4" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                       Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
-                                            <Image Source="{Binding IconImage}" Stretch="Uniform"
-                                                   Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
-                                        </Grid>
-                                    </Border>
+                                                        <!-- 16:9 Game Icon -->
+                                                        <Border Grid.Column="0" Width="86" Height="48" CornerRadius="6" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                                            <Grid>
+                                                                <TextBlock Text="PS4" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                           Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                                                <Image Source="{Binding IconImage}" Stretch="Uniform"
+                                                                       Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                                                            </Grid>
+                                                        </Border>
 
-                                    <!-- Metadata -->
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding GameName}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding DisplaySubtitle}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,5" />
+                                                        <!-- Game Title, TitleID, Region & Count -->
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding GameName}" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,5" />
+                                                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                                <Border Background="{Binding RegionBadgeBackground}" CornerRadius="4" Padding="5,1" Margin="0,0,5,0">
+                                                                    <TextBlock Text="{Binding RegionCode}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
+                                                                </Border>
+                                                                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="4" Padding="6,1">
+                                                                    <TextBlock Text="{Binding SaveCountText}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                                </Border>
+                                                            </WrapPanel>
+                                                        </StackPanel>
 
-                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                            <Border Background="{Binding RegionBadgeBackground}" CornerRadius="4" Padding="5,1" Margin="0,0,5,0">
-                                                <TextBlock Text="{Binding RegionCode}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
-                                            </Border>
-                                            <Border Background="{Binding FormatBadgeBackground}" CornerRadius="4" Padding="5,1">
-                                                <TextBlock Text="{Binding FormatBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding FormatBadgeForeground}" />
-                                            </Border>
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                                                        <TextBlock Grid.Column="3" Text="›" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="6,0,2,0" />
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Card" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                                                        <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource BorderSelectedBrush}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!-- Mode 3: Drilled-In Saves for Selected Game -->
+                    <Grid Grid.Row="1" Visibility="{Binding ShowDrilledGroupSaves, Converter={StaticResource BoolToVis}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Back Header -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Margin="10,0,10,8"
+                                Padding="6,6,10,6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Content="← All Games" Style="{StaticResource GhostButtonStyle}" Click="BackToGames_Click" Padding="8,4" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding ActiveGameGroup.HeaderSummary}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </Border>
+
+                        <ListBox Grid.Row="1"
+                                 ItemsSource="{Binding ActiveGroupSaves}"
+                                 SelectedItem="{Binding SelectedSave}"
+                                 ItemContainerStyle="{StaticResource SaveListItemStyle}"
+                                 ItemTemplate="{StaticResource SaveCardTemplate}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Padding="10,0,10,12" />
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -241,6 +431,7 @@
                     <TextBlock Text="Drop PS4 Saves or Folders Here" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,18" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,10,0" />
+                        <Button Content="Connect PS4" Style="{StaticResource SecondaryButtonStyle}" Click="ConnectPs4_Click" Margin="0,0,10,0" />
                         <Button Content="Scan Drives" Style="{StaticResource SecondaryButtonStyle}" Click="ScanDrives_Click" />
                     </StackPanel>
                 </StackPanel>
@@ -302,7 +493,9 @@
 
                                 <!-- Quiet Utility Actions -->
                                 <StackPanel Grid.Column="3" VerticalAlignment="Top" Margin="10,0,0,0">
-                                    <Button Content="Open Folder" Style="{StaticResource GhostButtonStyle}" Click="OpenExplorer_Click" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
+                                    <Button Content="Send to PS4" Style="{StaticResource PrimaryButtonStyle}" Click="SendSelectedToPs4_Click" Visibility="{Binding CanSendToFakeUsb, Converter={StaticResource BoolToVis}}" Padding="11,5.5" FontSize="12" Margin="0,0,0,6" ToolTip="Upload this decrypted save to /data/fakeusb/PS4/APOLLO/ on your PS4" />
+                                    <Button Content="Download to PC" Style="{StaticResource PrimaryButtonStyle}" Click="DownloadFromPs4_Click" Visibility="{Binding CanDownloadFromPs4, Converter={StaticResource BoolToVis}}" Padding="11,5.5" FontSize="12" Margin="0,0,0,6" ToolTip="Download this save from the PS4 to a folder on your PC" />
+                                    <Button Content="Open Folder" Style="{StaticResource GhostButtonStyle}" Click="OpenExplorer_Click" Visibility="{Binding CanOpenInExplorer, Converter={StaticResource BoolToVis}}" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
                                     <Button Content="Copy Info" Style="{StaticResource GhostButtonStyle}" Click="CopySummary_Click" HorizontalContentAlignment="Right" Margin="0,0,0,2" />
                                     <Button Content="Lookup Online" Style="{StaticResource GhostButtonStyle}" Click="LookupSelected_Click" HorizontalContentAlignment="Right" />
                                 </StackPanel>

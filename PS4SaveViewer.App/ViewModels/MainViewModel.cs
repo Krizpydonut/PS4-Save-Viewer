@@ -22,6 +22,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _selectedFormatFilter = "All Formats";
     private bool _onlineLookupEnabled = true;
     private bool _isBusy;
+    private bool _isGroupedByGame;
+    private GameGroupViewModel? _activeGameGroup;
+    private bool _isFtpConnected;
+    private string _ftpAccountIndicator = string.Empty;
+    private string _ftpConnectionTooltip = string.Empty;
     private string _statusText = "Ready — Drop a PS4/SAVEDATA folder, save folder, .bin, or PARAM.SFO anywhere.";
     private string _selectedFilePreview = "Select a file above to inspect its header bytes.";
 
@@ -38,10 +43,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             item.RefreshThemeBrushes();
         }
+        foreach (var group in GameGroups)
+        {
+            group.Refresh();
+        }
     }
 
     public ObservableCollection<SaveItemViewModel> AllSaves { get; } = new();
     public ObservableCollection<SaveItemViewModel> FilteredSaves { get; } = new();
+    public ObservableCollection<GameGroupViewModel> GameGroups { get; } = new();
+    public ObservableCollection<SaveItemViewModel> ActiveGroupSaves { get; } = new();
 
     public IReadOnlyList<string> RegionFilterOptions { get; } = new[]
     {
@@ -50,7 +61,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public IReadOnlyList<string> FormatFilterOptions { get; } = new[]
     {
-        "All Formats", "Decrypted", "Encrypted USB", "PARAM.SFO / Key Only"
+        "All Formats", "Decrypted", "Encrypted USB", "PS4 HDD", "Fake USB", "PARAM.SFO / Key Only"
     };
 
     public SaveItemViewModel? SelectedSave
@@ -68,7 +79,57 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public bool HasSelectedSave => SelectedSave is not null;
     public bool HasAnySaves => AllSaves.Count > 0;
-    public string CountSummary => $"Showing {FilteredSaves.Count} of {AllSaves.Count} save(s)";
+
+    public bool IsGroupedByGame
+    {
+        get => _isGroupedByGame;
+        set
+        {
+            if (_isGroupedByGame == value) return;
+            _isGroupedByGame = value;
+            if (!value)
+                _activeGameGroup = null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsFlatMode));
+            OnPropertyChanged(nameof(ShowGroupList));
+            OnPropertyChanged(nameof(ShowDrilledGroupSaves));
+            OnPropertyChanged(nameof(ActiveGameGroup));
+            OnPropertyChanged(nameof(CountSummary));
+            RebuildGameGroups();
+        }
+    }
+
+    public bool IsFlatMode => !_isGroupedByGame;
+    public bool ShowGroupList => _isGroupedByGame && _activeGameGroup is null;
+    public bool ShowDrilledGroupSaves => _isGroupedByGame && _activeGameGroup is not null;
+
+    public GameGroupViewModel? ActiveGameGroup
+    {
+        get => _activeGameGroup;
+        private set
+        {
+            if (ReferenceEquals(_activeGameGroup, value)) return;
+            _activeGameGroup = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShowGroupList));
+            OnPropertyChanged(nameof(ShowDrilledGroupSaves));
+            OnPropertyChanged(nameof(CountSummary));
+        }
+    }
+
+    public string CountSummary
+    {
+        get
+        {
+            if (_isGroupedByGame)
+            {
+                return _activeGameGroup is not null
+                    ? $"{ActiveGroupSaves.Count} save(s) in {_activeGameGroup.TitleId}"
+                    : $"Showing {GameGroups.Count} game(s) • {FilteredSaves.Count} save(s)";
+            }
+            return $"Showing {FilteredSaves.Count} of {AllSaves.Count} save(s)";
+        }
+    }
 
     public SaveFileEntry? SelectedFile
     {
@@ -149,6 +210,36 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    public bool IsFtpConnected
+    {
+        get => _isFtpConnected;
+        private set
+        {
+            _isFtpConnected = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string FtpAccountIndicator
+    {
+        get => _ftpAccountIndicator;
+        private set
+        {
+            _ftpAccountIndicator = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string FtpConnectionTooltip
+    {
+        get => _ftpConnectionTooltip;
+        private set
+        {
+            _ftpConnectionTooltip = value;
+            OnPropertyChanged();
+        }
+    }
+
     public string StatusText
     {
         get => _statusText;
@@ -174,6 +265,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (!append)
             {
                 AllSaves.Clear();
+                IsFtpConnected = false;
+                FtpAccountIndicator = string.Empty;
+                FtpConnectionTooltip = string.Empty;
             }
 
             var existingIds = new HashSet<string>(AllSaves.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
@@ -236,6 +330,95 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         await LoadPathsAsync(candidateRoots, append: false);
+    }
+
+    public async Task<string?> LoadFromPs4Async(
+        string host,
+        int port,
+        string? selectedUserId,
+        string selectedAccountLabel = "All Accounts",
+        Ps4ScanSource source = Ps4ScanSource.Both,
+        bool append = false)
+    {
+        IsBusy = true;
+        StatusText = $"Connecting to PS4 at {host}:{port}...";
+
+        try
+        {
+            var progress = new Progress<string>(msg => StatusText = msg);
+            var scanned = await Ps4FtpService.ScanSavesAsync(host, port, selectedUserId, _lookupService, progress, source: source);
+
+            if (!append)
+            {
+                AllSaves.Clear();
+            }
+
+            FtpAccountIndicator = $"Account: {selectedAccountLabel}";
+            FtpConnectionTooltip = $"Connected to {host}:{port} • Account: {selectedAccountLabel} • Source: {source}";
+            IsFtpConnected = true;
+
+            var existingIds = new HashSet<string>(AllSaves.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
+            int added = 0;
+            foreach (var item in scanned)
+            {
+                if (existingIds.Add(item.Id))
+                {
+                    AllSaves.Add(new SaveItemViewModel(item));
+                    added++;
+                }
+            }
+
+            ApplyFilter();
+            OnPropertyChanged(nameof(HasAnySaves));
+
+            if (SelectedSave is null && FilteredSaves.Count > 0)
+                SelectedSave = FilteredSaves[0];
+
+            StatusText = AllSaves.Count == 0
+                ? $"Connected to {host}:{port}, but no saves were found."
+                : $"Loaded {AllSaves.Count} save(s) from PS4 ({host}:{port}) • Cached titles: {_lookupService.CachedCount}";
+
+            if (OnlineLookupEnabled && AllSaves.Count > 0)
+            {
+                await LookupAllMissingAsync(forceRefresh: false);
+            }
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"PS4 connection failed: {ex.Message}";
+            return ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<(string? DownloadedPath, string? Error)> DownloadSaveFromPs4Async(
+        SaveItemViewModel vm,
+        string destinationRoot)
+    {
+        IsBusy = true;
+        StatusText = $"Downloading {vm.GameName} ({vm.SaveDirectoryName}) from PS4...";
+
+        try
+        {
+            var progress = new Progress<string>(msg => StatusText = msg);
+            string savedFolder = await Ps4FtpService.DownloadRemoteSaveToPcAsync(vm.Model, destinationRoot, progress);
+            StatusText = $"Downloaded save to {savedFolder}";
+            return (savedFolder, null);
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Download failed: {ex.Message}";
+            return (null, ex.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     public async Task LookupSelectedAsync()
@@ -332,8 +515,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _lookupCts?.Cancel();
         AllSaves.Clear();
         FilteredSaves.Clear();
+        GameGroups.Clear();
+        ActiveGroupSaves.Clear();
+        ActiveGameGroup = null;
         SelectedSave = null;
         SelectedFile = null;
+        IsFtpConnected = false;
+        FtpAccountIndicator = string.Empty;
+        FtpConnectionTooltip = string.Empty;
         OnPropertyChanged(nameof(HasAnySaves));
         OnPropertyChanged(nameof(CountSummary));
         StatusText = "Cleared — Drop a PS4/SAVEDATA folder, save folder, .bin, or PARAM.SFO anywhere.";
@@ -355,6 +544,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (_selectedFormatFilter == "Decrypted" && vm.Format != SaveFormat.Decrypted)
                 return false;
             if (_selectedFormatFilter == "Encrypted USB" && vm.Format != SaveFormat.EncryptedUsb)
+                return false;
+            if (_selectedFormatFilter == "PS4 HDD" && vm.Format != SaveFormat.Ps4Ftp)
+                return false;
+            if (_selectedFormatFilter == "Fake USB" &&
+                vm.Format is not (SaveFormat.Ps4FakeUsbDecrypted or SaveFormat.Ps4FakeUsbEncrypted))
                 return false;
             if (_selectedFormatFilter == "PARAM.SFO / Key Only" &&
                 vm.Format is not (SaveFormat.ParamSfoOnly or SaveFormat.SealedKeyOnly))
@@ -381,12 +575,90 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         else
             SelectedSave = FilteredSaves.FirstOrDefault();
 
+        RebuildGameGroups();
         OnPropertyChanged(nameof(CountSummary));
+    }
+
+    public void OpenGameGroup(GameGroupViewModel? group)
+    {
+        if (group is null) return;
+        ActiveGroupSaves.Clear();
+        foreach (var save in group.Saves)
+            ActiveGroupSaves.Add(save);
+
+        ActiveGameGroup = group;
+        SelectedSave = ActiveGroupSaves.FirstOrDefault();
+    }
+
+    public void CloseGameGroup()
+    {
+        ActiveGroupSaves.Clear();
+        ActiveGameGroup = null;
+    }
+
+    private void RebuildGameGroups()
+    {
+        string? activeTitleId = _activeGameGroup?.TitleId;
+        var previousSelected = _selectedSave;
+
+        var grouped = FilteredSaves
+            .GroupBy(s => s.TitleId, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new GameGroupViewModel(
+                g.Key,
+                g.OrderBy(s => s.DisplaySubtitle, StringComparer.OrdinalIgnoreCase)
+                 .ThenBy(s => s.SaveDirectoryName, StringComparer.OrdinalIgnoreCase)
+                 .ToList()))
+            .OrderBy(g => g.GameName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(g => g.TitleId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        GameGroups.Clear();
+        foreach (var grp in grouped)
+            GameGroups.Add(grp);
+
+        if (_isGroupedByGame && !string.IsNullOrEmpty(activeTitleId))
+        {
+            var matchingGroup = GameGroups.FirstOrDefault(g =>
+                string.Equals(g.TitleId, activeTitleId, StringComparison.OrdinalIgnoreCase));
+
+            if (matchingGroup is not null)
+            {
+                ActiveGroupSaves.Clear();
+                foreach (var s in matchingGroup.Saves)
+                    ActiveGroupSaves.Add(s);
+
+                _activeGameGroup = matchingGroup;
+                OnPropertyChanged(nameof(ActiveGameGroup));
+                OnPropertyChanged(nameof(ShowGroupList));
+                OnPropertyChanged(nameof(ShowDrilledGroupSaves));
+
+                SelectedSave = previousSelected is not null && ActiveGroupSaves.Contains(previousSelected)
+                    ? previousSelected
+                    : ActiveGroupSaves.FirstOrDefault();
+            }
+            else
+            {
+                ActiveGroupSaves.Clear();
+                ActiveGameGroup = null;
+            }
+        }
     }
 
     private void UpdateFilePreview(SaveFileEntry? entry)
     {
-        if (entry is null || !File.Exists(entry.FullPath))
+        if (entry is null)
+        {
+            SelectedFilePreview = "Select a file above to inspect its header bytes.";
+            return;
+        }
+
+        if (entry.FullPath.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedFilePreview = $"Remote PS4 file: {entry.FullPath}\nSize: {entry.FormattedSize} ({entry.SizeBytes:N0} bytes)\n\nRaw container bytes stay on the PS4. Check the PARAM.SFO / Sealed Key tab for extracted metadata.";
+            return;
+        }
+
+        if (!File.Exists(entry.FullPath))
         {
             SelectedFilePreview = "Select a file above to inspect its header bytes.";
             return;

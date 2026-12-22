@@ -28,6 +28,8 @@ public static class ThemeManager
 
     public static AppThemeMode CurrentMode { get; private set; } = AppThemeMode.System;
     public static bool IsDarkMode { get; private set; }
+    public static string LastPs4Host { get; private set; } = string.Empty;
+    public static int LastPs4Port { get; private set; } = 2121;
 
     public static event EventHandler<bool>? ThemeChanged;
 
@@ -39,7 +41,12 @@ public static class ThemeManager
         if (_isInitialized) return;
         _isInitialized = true;
 
-        CurrentMode = LoadSavedMode();
+        var settings = LoadSettings();
+        if (Enum.TryParse<AppThemeMode>(settings.ThemeMode, true, out var mode))
+            CurrentMode = mode;
+        LastPs4Host = settings.LastPs4Host ?? string.Empty;
+        LastPs4Port = settings.LastPs4Port > 0 ? settings.LastPs4Port : 2121;
+
         ApplyTheme();
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
@@ -54,8 +61,15 @@ public static class ThemeManager
     public static void SetMode(AppThemeMode mode)
     {
         CurrentMode = mode;
-        SaveMode(mode);
+        SaveSettings();
         ApplyTheme();
+    }
+
+    public static void SavePs4Connection(string host, int port)
+    {
+        LastPs4Host = host.Trim();
+        LastPs4Port = port > 0 ? port : 2121;
+        SaveSettings();
     }
 
     public static bool ReadSystemPrefersDark()
@@ -146,31 +160,36 @@ public static class ThemeManager
     private sealed class UserSettings
     {
         public string ThemeMode { get; set; } = "System";
+        public string? LastPs4Host { get; set; }
+        public int LastPs4Port { get; set; } = 2121;
     }
 
-    private static AppThemeMode LoadSavedMode()
+    private static UserSettings LoadSettings()
     {
         try
         {
-            if (!File.Exists(SettingsPath)) return AppThemeMode.System;
-            var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(SettingsPath));
-            if (settings is not null && Enum.TryParse<AppThemeMode>(settings.ThemeMode, true, out var mode))
-                return mode;
+            if (!File.Exists(SettingsPath)) return new UserSettings();
+            return JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(SettingsPath)) ?? new UserSettings();
         }
         catch
         {
-            // Default to System
+            return new UserSettings();
         }
-        return AppThemeMode.System;
     }
 
-    private static void SaveMode(AppThemeMode mode)
+    private static void SaveSettings()
     {
         try
         {
             string? dir = Path.GetDirectoryName(SettingsPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string json = JsonSerializer.Serialize(new UserSettings { ThemeMode = mode.ToString() }, new JsonSerializerOptions { WriteIndented = true });
+            var settings = new UserSettings
+            {
+                ThemeMode = CurrentMode.ToString(),
+                LastPs4Host = LastPs4Host,
+                LastPs4Port = LastPs4Port
+            };
+            string json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(SettingsPath, json);
         }
         catch

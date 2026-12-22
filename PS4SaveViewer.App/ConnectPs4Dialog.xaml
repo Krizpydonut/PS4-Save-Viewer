@@ -1,0 +1,94 @@
+<Window x:Class="PS4SaveViewer.App.ConnectPs4Dialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Connect to PS4 (FTP)"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="470"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Border Padding="22">
+        <StackPanel>
+            <TextBlock Text="Connect to PS4" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock Text="Connect to GoldHEN FTP on your jailbroken PS4 to view saves directly over LAN."
+                       FontSize="12.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,4,0,16"
+                       TextWrapping="Wrap" />
+
+            <!-- IP Address & Port -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="110" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="PS4 IP Address" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                    <TextBox x:Name="IpTextBox"
+                             Style="{StaticResource AdaptiveTextBoxStyle}"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             TextChanged="Input_Changed" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="FTP Port" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                    <TextBox x:Name="PortTextBox"
+                             Style="{StaticResource AdaptiveTextBoxStyle}"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             Text="2121"
+                             TextChanged="Input_Changed" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Account Selection -->
+            <TextBlock Text="PS4 Account" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <ComboBox x:Name="AccountComboBox" Grid.Column="0" />
+                <Button x:Name="FindAccountsButton"
+                        Grid.Column="2"
+                        Content="Find Accounts"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="FindAccounts_Click" />
+            </Grid>
+
+            <!-- Scan Source -->
+            <TextBlock Text="Scan Source" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+            <ComboBox x:Name="SourceComboBox" Margin="0,0,0,12" />
+
+            <!-- Status / Progress -->
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="11,9"
+                    Margin="0,0,0,18">
+                <StackPanel>
+                    <TextBlock x:Name="StatusText"
+                               Text="Enter your PS4 IP and port (GoldHEN default: 2121). Click Find Accounts to pick a profile, or Load Saves for all accounts."
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <ProgressBar x:Name="BusyBar" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Buttons -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Click="Cancel_Click" Width="88" Margin="0,0,10,0" />
+                <Button x:Name="ConnectButton" Content="Load Saves" Style="{StaticResource PrimaryButtonStyle}" Click="LoadSaves_Click" MinWidth="115" IsDefault="True" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -53,6 +53,9 @@ public sealed class SaveItemViewModel : INotifyPropertyChanged
 
     public bool HasSfo => Model.SfoDocument is not null;
     public bool HasSealedKey => Model.SealedKey is not null;
+    public bool CanOpenInExplorer => !Model.SavePath.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase);
+    public bool CanSendToFakeUsb => Model.CanSendToFakeUsb;
+    public bool CanDownloadFromPs4 => Model.CanDownloadFromPs4;
 
     public string SfoHeaderSummary => Model.SfoDocument is null
         ? "No PARAM.SFO present (encrypted USB save or key-only item)."

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using PS4SaveViewer.Core.Models;
@@ -23,6 +24,7 @@ internal static class Program
         await RunAsync("TitleLookupService HMAC URLs, mocked HTTP lookup, and disk cache", TestTitleLookupService);
         Run("SaveScannerService scans encrypted USB & decrypted saves", TestSaveScanner);
         Run("SaveExporter exports text, JSON, and CSV", TestSaveExporter);
+        await RunAsync("Ps4FtpService parses FTP listings and scans mock PS4 FTP", TestPs4FtpService);
 
         Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -335,6 +337,320 @@ internal static class Program
         {
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static async Task TestPs4FtpService()
+    {
+        var (pasvIp, pasvPort) = Ps4FtpClient.ParsePasvEndpoint("Entering Passive Mode (192,168,1,50,8,73)", "127.0.0.1");
+        Assert(pasvIp == "192.168.1.50" && pasvPort == (8 * 256 + 73), "PASV parse failed");
+
+        var zeroPasv = Ps4FtpClient.ParsePasvEndpoint("Entering Passive Mode (0,0,0,0,10,5)", "10.0.0.2");
+        Assert(zeroPasv.Host == "10.0.0.2" && zeroPasv.Port == (10 * 256 + 5), "Zero PASV fallback failed");
+
+        var dirEntry = Ps4FtpClient.ParseUnixListLine("drwxr-xr-x 1 root wheel 4096 Dec 22 20:15 CUSA00411");
+        Assert(dirEntry is { IsDirectory: true, Name: "CUSA00411" }, "Unix dir LIST parse failed");
+
+        var fileEntry = Ps4FtpClient.ParseUnixListLine("-rw-r--r-- 1 root wheel 16777216 Dec 22 20:15 sdimg_SAVE00");
+        Assert(fileEntry is { IsDirectory: false, Name: "sdimg_SAVE00", SizeBytes: 16777216 }, "Unix file LIST parse failed");
+
+        Assert(Ps4FtpService.ExtractUsername(Encoding.UTF8.GetBytes("Krizpy\0\0\0\0")) == "Krizpy", "Username extraction failed");
+
+        // Spin up a tiny loopback mock GoldHEN FTP server
+        byte[] sealedKey = BuildSyntheticSealedKey(96);
+        byte[] sfoBytes = BuildSyntheticSfo(0x123456789ABCDEF0UL, "Grand Theft Auto V", "Story Save 1", "Los Santos", "CUSA00411_00", 512, 1);
+        byte[] iconBytes = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+
+        using var ftpServer = new MockFtpServer(new Dictionary<string, List<string>>
+        {
+            ["/user/home"] = new() { "drwxr-xr-x 1 root wheel 0 Dec 22 20:00 10000000" },
+            ["/user/home/10000000/savedata"] = new() { "drwxr-xr-x 1 root wheel 0 Dec 22 20:00 CUSA00411" },
+            ["/user/home/10000000/savedata/CUSA00411"] = new()
+            {
+                "-rw-r--r-- 1 root wheel 16777216 Dec 22 20:15 sdimg_SAVE00",
+                "-rw-r--r-- 1 root wheel 96 Dec 22 20:15 SAVE00.bin"
+            },
+            ["/user/home/10000000/savedata_meta/user/CUSA00411"] = new()
+            {
+                "-rw-r--r-- 1 root wheel 256 Dec 22 20:15 param.sfo",
+                "-rw-r--r-- 1 root wheel 18 Dec 22 20:15 icon0.png"
+            }
+        },
+        new Dictionary<string, byte[]>
+        {
+            ["/user/home/10000000/username.dat"] = Encoding.UTF8.GetBytes("PlayerOne\0\0"),
+            ["/user/home/10000000/savedata/CUSA00411/SAVE00.bin"] = sealedKey,
+            ["/user/home/10000000/savedata_meta/user/CUSA00411/param.sfo"] = sfoBytes,
+            ["/user/home/10000000/savedata_meta/user/CUSA00411/icon0.png"] = iconBytes
+        });
+
+        ftpServer.Start();
+        var accounts = await Ps4FtpService.DiscoverAccountsAsync("127.0.0.1", ftpServer.Port);
+        Assert(accounts.Count == 1 && accounts[0].UserId == "10000000" && accounts[0].Username == "PlayerOne", "Account discovery failed");
+
+        string tempCache = Path.Combine(Path.GetTempPath(), $"ps4sv_ftp_{Guid.NewGuid():N}");
+        try
+        {
+            using var lookup = new TitleLookupService(tempCache);
+            var saves = await Ps4FtpService.ScanSavesAsync("127.0.0.1", ftpServer.Port, "10000000", lookup, source: Ps4ScanSource.HddOnly);
+            Assert(saves.Count == 1, $"Expected 1 FTP save, got {saves.Count}");
+            var save = saves[0];
+            Assert(save.Format == SaveFormat.Ps4Ftp, "Expected Ps4Ftp format");
+            Assert(save.TitleId == "CUSA00411", $"Expected CUSA00411, got {save.TitleId}");
+            Assert(save.GameName == "Grand Theft Auto V", $"Unexpected game name: {save.GameName}");
+            Assert(save.RegionCode == "EU", $"Expected EU, got {save.RegionCode}");
+            Assert(save.AccountId == "PlayerOne (10000000)", $"Unexpected AccountId: {save.AccountId}");
+            Assert(save.SealedKey is { IsValidMagic: true }, "Expected parsed sealed key");
+            Assert(save.SfoDocument is not null && save.Subtitle == "Story Save 1", "Expected parsed meta PARAM.SFO");
+
+            // Test uploading a decrypted save to Fake USB (/data/fakeusb/PS4/APOLLO/), conflict check, overwrite, scan, and download back to PC
+            string localUploadDir = Path.Combine(tempCache, "upload_src");
+            string localSceSys = Path.Combine(localUploadDir, "sce_sys");
+            Directory.CreateDirectory(localSceSys);
+            File.WriteAllBytes(Path.Combine(localSceSys, "param.sfo"), sfoBytes);
+            File.WriteAllBytes(Path.Combine(localSceSys, "icon0.png"), iconBytes);
+            File.WriteAllBytes(Path.Combine(localUploadDir, "world.dat"), Encoding.UTF8.GetBytes("MODDED_WORLD"));
+
+            // Seed stale file inside Fake USB to verify overwrite removes old files cleanly
+            ftpServer.SeedFakeUsbFile("/data/fakeusb/PS4/APOLLO/CUSA00411_00/stale.txt", Encoding.UTF8.GetBytes("OLD"));
+            Assert(await Ps4FtpService.FakeUsbFolderExistsAsync("127.0.0.1", ftpServer.Port, "CUSA00411_00"), "Expected existing Fake USB folder");
+
+            string uploadedPath = await Ps4FtpService.UploadDecryptedSaveToFakeUsbAsync(
+                "127.0.0.1", ftpServer.Port, localUploadDir, "CUSA00411_00", overwriteExisting: true);
+            Assert(uploadedPath == "/data/fakeusb/PS4/APOLLO/CUSA00411_00", $"Unexpected uploaded path: {uploadedPath}");
+            Assert(!ftpServer.HasFile("/data/fakeusb/PS4/APOLLO/CUSA00411_00/stale.txt"), "Stale file should be removed on clean overwrite");
+
+            var fakeUsbSaves = await Ps4FtpService.ScanSavesAsync("127.0.0.1", ftpServer.Port, null, lookup, source: Ps4ScanSource.FakeUsbOnly);
+            Assert(fakeUsbSaves.Count == 1, $"Expected 1 Fake USB save, got {fakeUsbSaves.Count}");
+            var fSave = fakeUsbSaves[0];
+            Assert(fSave.Format == SaveFormat.Ps4FakeUsbDecrypted, "Expected Ps4FakeUsbDecrypted format");
+            Assert(fSave.CanDownloadFromPs4, "Fake USB save should be downloadable");
+            Assert(!string.IsNullOrEmpty(fSave.IconPath), "Expected Fake USB icon0.png downloaded");
+
+            string downloadRoot = Path.Combine(tempCache, "downloaded");
+            string downloadedFolder = await Ps4FtpService.DownloadRemoteSaveToPcAsync(fSave, downloadRoot);
+            Assert(File.Exists(Path.Combine(downloadedFolder, "world.dat")), "Downloaded world.dat missing");
+            Assert(File.ReadAllText(Path.Combine(downloadedFolder, "world.dat")) == "MODDED_WORLD", "Downloaded payload mismatch");
+            Assert(File.Exists(Path.Combine(downloadedFolder, "sce_sys", "param.sfo")), "Downloaded sce_sys/param.sfo missing");
+        }
+        finally
+        {
+            if (Directory.Exists(tempCache))
+                Directory.Delete(tempCache, recursive: true);
+        }
+    }
+
+    private sealed class MockFtpServer : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly Dictionary<string, List<string>> _dirs;
+        private readonly Dictionary<string, byte[]> _files;
+        private readonly HashSet<string> _createdDirs = new(StringComparer.Ordinal);
+        private readonly CancellationTokenSource _cts = new();
+
+        public int Port { get; private set; }
+
+        public MockFtpServer(Dictionary<string, List<string>> dirs, Dictionary<string, byte[]> files)
+        {
+            _dirs = dirs;
+            _files = files;
+            foreach (var k in dirs.Keys) _createdDirs.Add(k);
+        }
+
+        public void SeedFakeUsbFile(string fullPath, byte[] bytes)
+        {
+            lock (_files)
+            {
+                _files[fullPath] = bytes;
+                string? dir = fullPath[..fullPath.LastIndexOf('/')];
+                while (!string.IsNullOrEmpty(dir))
+                {
+                    _createdDirs.Add(dir);
+                    int idx = dir.LastIndexOf('/');
+                    dir = idx > 0 ? dir[..idx] : string.Empty;
+                }
+            }
+        }
+
+        public bool HasFile(string fullPath)
+        {
+            lock (_files) { return _files.ContainsKey(fullPath); }
+        }
+
+        public void Start()
+        {
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _ = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                try
+                {
+                    var client = await _listener.AcceptTcpClientAsync(_cts.Token);
+                    _ = Task.Run(() => HandleClientAsync(client));
+                }
+                catch
+                {
+                    break;
+                }
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            using (var stream = client.GetStream())
+            using (var reader = new StreamReader(stream, Encoding.UTF8))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true })
+            {
+                await writer.WriteLineAsync("220 Mock PS4 FTP Ready");
+                TcpListener? dataListener = null;
+
+                while (!_cts.IsCancellationRequested)
+                {
+                    string? line = await reader.ReadLineAsync(_cts.Token);
+                    if (line is null) break;
+
+                    string[] parts = line.Split(' ', 2);
+                    string cmd = parts[0].ToUpperInvariant();
+                    string arg = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+
+                    if (cmd == "USER") await writer.WriteLineAsync("230 Login ok");
+                    else if (cmd == "TYPE") await writer.WriteLineAsync("200 Type set");
+                    else if (cmd == "CWD")
+                    {
+                        bool exists;
+                        lock (_files) { exists = arg == "/" || _createdDirs.Contains(arg.TrimEnd('/')); }
+                        await writer.WriteLineAsync(exists ? "250 Directory changed" : "550 Not found");
+                    }
+                    else if (cmd == "MKD")
+                    {
+                        lock (_files) { _createdDirs.Add(arg.TrimEnd('/')); }
+                        await writer.WriteLineAsync($"257 \"{arg}\" created");
+                    }
+                    else if (cmd == "DELE")
+                    {
+                        bool removed;
+                        lock (_files) { removed = _files.Remove(arg); }
+                        await writer.WriteLineAsync(removed ? "250 File deleted" : "550 Not found");
+                    }
+                    else if (cmd == "RMD")
+                    {
+                        bool removed;
+                        lock (_files) { removed = _createdDirs.Remove(arg.TrimEnd('/')); }
+                        await writer.WriteLineAsync(removed ? "250 Directory removed" : "550 Not found");
+                    }
+                    else if (cmd == "PASV")
+                    {
+                        dataListener?.Stop();
+                        dataListener = new TcpListener(IPAddress.Loopback, 0);
+                        dataListener.Start();
+                        int p = ((IPEndPoint)dataListener.LocalEndpoint).Port;
+                        await writer.WriteLineAsync($"227 Entering Passive Mode (127,0,0,1,{p >> 8},{p & 0xFF})");
+                    }
+                    else if (cmd == "LIST" && dataListener is not null)
+                    {
+                        var dataClient = await dataListener.AcceptTcpClientAsync(_cts.Token);
+                        List<string> entries = BuildDirListing(arg.TrimEnd('/'));
+                        await writer.WriteLineAsync("150 Opening data connection");
+                        using (dataClient)
+                        using (var ds = dataClient.GetStream())
+                        using (var dw = new StreamWriter(ds, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true })
+                        {
+                            foreach (var e in entries) await dw.WriteLineAsync(e);
+                        }
+                        await writer.WriteLineAsync("226 Transfer complete");
+                        dataListener.Stop();
+                        dataListener = null;
+                    }
+                    else if (cmd == "RETR" && dataListener is not null)
+                    {
+                        var dataClient = await dataListener.AcceptTcpClientAsync(_cts.Token);
+                        byte[]? bytes;
+                        lock (_files) { _files.TryGetValue(arg, out bytes); }
+                        if (bytes is not null)
+                        {
+                            await writer.WriteLineAsync("150 Opening data connection");
+                            using (dataClient)
+                            using (var ds = dataClient.GetStream())
+                            {
+                                await ds.WriteAsync(bytes, _cts.Token);
+                            }
+                            await writer.WriteLineAsync("226 Transfer complete");
+                        }
+                        else
+                        {
+                            dataClient.Dispose();
+                            await writer.WriteLineAsync("550 File not found");
+                        }
+                        dataListener.Stop();
+                        dataListener = null;
+                    }
+                    else if (cmd == "STOR" && dataListener is not null)
+                    {
+                        var dataClient = await dataListener.AcceptTcpClientAsync(_cts.Token);
+                        await writer.WriteLineAsync("150 Opening data connection");
+                        using var ms = new MemoryStream();
+                        using (dataClient)
+                        using (var ds = dataClient.GetStream())
+                        {
+                            await ds.CopyToAsync(ms, _cts.Token);
+                        }
+                        lock (_files) { _files[arg] = ms.ToArray(); }
+                        await writer.WriteLineAsync("226 Transfer complete");
+                        dataListener.Stop();
+                        dataListener = null;
+                    }
+                    else
+                    {
+                        await writer.WriteLineAsync("502 Unsupported");
+                    }
+                }
+            }
+        }
+
+        private List<string> BuildDirListing(string dir)
+        {
+            lock (_files)
+            {
+                if (_dirs.TryGetValue(dir, out var staticEntries))
+                    return staticEntries;
+
+                var result = new List<string>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                string prefix = dir + "/";
+
+                foreach (string d in _createdDirs)
+                {
+                    if (!d.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    string rest = d[prefix.Length..];
+                    string child = rest.Split('/')[0];
+                    if (seen.Add("D:" + child))
+                        result.Add($"drwxr-xr-x 1 root wheel 0 Dec 22 20:15 {child}");
+                }
+
+                foreach (var kv in _files)
+                {
+                    if (!kv.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    string rest = kv.Key[prefix.Length..];
+                    if (rest.Contains('/')) continue;
+                    if (seen.Add("F:" + rest))
+                        result.Add($"-rw-r--r-- 1 root wheel {kv.Value.Length} Dec 22 20:15 {rest}");
+                }
+
+                return result;
+            }
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            _cts.Dispose();
         }
     }
 
