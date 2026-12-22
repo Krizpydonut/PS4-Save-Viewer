@@ -5,8 +5,7 @@
   &nbsp;PS4 Save Viewer
 </h1>
 
-A Windows desktop viewer for PlayStation 4 save files — supporting both **encrypted USB saves** (`PS4\SAVEDATA\<AccountID>\<TitleID>\...`) and **decrypted saves** (`sce_sys\param.sfo`, `icon0.png`), with automatic Windows Light/Dark mode support.
-
+A Windows desktop viewer for PlayStation 4 save files
 </div>
 
 ## Features
