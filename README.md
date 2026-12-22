@@ -10,19 +10,13 @@ A Windows desktop viewer for PlayStation 4 save files
 
 ## Features
 
-- **Drag & Drop + Folder / Drive Scanning**: Drop a `PS4`, `SAVEDATA`, Account ID, Title ID, save slot folder, `param.sfo`, or `.bin` sealed key anywhere on the window — or click **Scan Drives** to auto-detect `\PS4\SAVEDATA` on connected drives.
-- **Game & Title ID Inspection**:
-  - Reads `TITLE_ID`, `MAINTITLE`, `SUBTITLE`, `DETAIL`, `SAVEDATA_DIRECTORY`, `SAVEDATA_BLOCKS` (allocated MB), `SAVEDATA_LIST_PARAM`, and `ACCOUNT_ID` directly from `PARAM.SFO` on decrypted saves.
-  - Extracts Title ID, Account ID, save container size, timestamps, and `pfsSKKey` sealed key fields (`Magic`, `Version/Flags`, `IV`, `Encrypted Key`, `HMAC/SHA-256 Digest`) from encrypted PS4 USB saves.
-- **Region Identification**:
-  - Maps Title ID prefixes (`PLJM`/`PCJS` = Japan, `PLAS`/`PCAS` = Asia, `PCKS`/`PLKS` = Korea, `PCCS`/`PLCS` = China, `CUSP` = Europe, `CUSA` = multi-region SKU resolved via Content ID / database).
-  - Resolves PSN Content ID prefixes (`UP` = US / R1, `EP` = EU / R2, `JP` = JP / R2, `HP` = AS / R3, `KP` = KR / R3, `CP` = CN).
-- **Title Lookup & Caching**:
-  - Built-in offline title database + local JSON & icon cache (`%LocalAppData%\PS4SaveViewer`).
-  - Optional **Auto Online Lookup** (`•••` menu) queries PlayStation Update XML (`-ver.xml`), PlayStation `tmdb2` (for official game names & icons), and SerialStation API as fallback.
-- **Appearance & Export**:
-  - Follows Windows Light/Dark mode automatically or can be switched via **`•••` → `Appearance`** (`Light mode`, `Dark mode`, `System`).
-  - Inspect save files with a 512-byte hex + ASCII previewer and export reports to **JSON** or **CSV**.
+- **Easy Loading** — Drag and drop any PS4 save folder, USB backup, `param.sfo`, or `.bin` file into the window, or click **Scan Drives** to automatically find saves on connected USB drives.
+- **Supports Both Save Formats** — Works with **decrypted saves** (Apollo / Save Wizard / FTP) and **encrypted PS4 USB exports** (`PS4\SAVEDATA\...`).
+- **Game Name, Title ID & Region** — Shows the game title, `CUSA` / Title ID, region (`US`, `EU`, `JP`, `AS`, `KR`, `CN`), and save icon (`icon0.png` or fetched online).
+- **Online Title & Icon Lookup** — Optionally resolves unknown Title IDs, exact regions, patch versions, and official game icons online with local caching for offline use.
+- **Detailed Save Inspector** — View Account ID, save slot, size, timestamps, all `PARAM.SFO` entries, `.bin` sealed key details, and file contents with a built-in hex preview.
+- **Search, Filter & Export** — Filter saves by game name, Title ID, Account ID, region, or format, and export reports to **JSON** or **CSV**.
+- **Light & Dark Mode** — Automatically matches your Windows theme or lets you switch manually under **`•••` → `Appearance`** (`Light mode`, `Dark mode`, `System`).
 
 ## Requirements
 
