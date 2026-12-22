@@ -12,7 +12,7 @@ A Windows desktop viewer for PlayStation 4 save files
 
 - **Easy Loading** — Drag and drop any PS4 save folder, USB backup, `param.sfo`, or `.bin` file into the window, click **Scan Drives** for USB drives, or click **Connect PS4** to view HDD & Fake USB saves over LAN (GoldHEN FTP).
 - **Supports Both Save Formats** — Works with **decrypted saves** (Apollo / Save Wizard / FTP) and **encrypted PS4 USB exports** (`PS4\SAVEDATA\...`).
-- **PS4 Fake USB Transfer** — Click **`+`** (next to **Open Folder**) or **Send to PS4** to upload decrypted saves straight to `/data/fakeusb/PS4/APOLLO/` on your PS4 (creating directories automatically, with overwrite/rename prompts), or download saves from your PS4 back to your PC.
+- **PS4 Fake USB Transfer** — Click **`+`** or **Send to PS4** to upload decrypted saves straight to `/data/fakeusb/PS4/APOLLO/` on your PS4 (creating directories automatically, with overwrite/rename prompts), or download saves from your PS4 back to your PC.
 - **Group by Game** — Switch between **All Saves** and **By Game** to collapse saves into game folders and click a game to view all saves for that Title ID.
 - **Game Name, Title ID & Region** — Shows the game title, `CUSA` / Title ID, region (`US`, `EU`, `JP`, `AS`, `KR`, `CN`), and save icon (`icon0.png` or fetched online).
 - **Online Title & Icon Lookup** — Optionally resolves unknown Title IDs, exact regions, patch versions, and official game icons online with local caching for offline use.

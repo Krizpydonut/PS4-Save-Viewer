@@ -161,38 +161,44 @@
                     <TextBlock Text="PS4 Save Viewer" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
                 </StackPanel>
 
-                <!-- Active PS4 FTP Account Indicator -->
-                <Border Grid.Column="1"
-                        Visibility="{Binding IsFtpConnected, Converter={StaticResource BoolToVis}}"
-                        Background="{DynamicResource AccentSoftBrush}"
-                        CornerRadius="6"
-                        Padding="10,4.5"
-                        VerticalAlignment="Center"
-                        HorizontalAlignment="Left"
-                        Margin="16,0,12,0"
-                        ToolTip="{Binding FtpConnectionTooltip}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Width="7" Height="7" Fill="#22C55E" Margin="0,0,7,0" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding FtpAccountIndicator}"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource AccentBrush}"
-                                   TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" />
-                    </StackPanel>
-                </Border>
+                <!-- Active PS4 FTP Account Indicator & Quick Upload (+) -->
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Visibility="{Binding IsFtpConnected, Converter={StaticResource BoolToVis}}"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Left"
+                            Margin="16,0,12,0">
+                    <Border Background="{DynamicResource AccentSoftBrush}"
+                            CornerRadius="6"
+                            Padding="10,4.5"
+                            VerticalAlignment="Center"
+                            ToolTip="{Binding FtpConnectionTooltip}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="#22C55E" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding FtpAccountIndicator}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,6,0" />
                     <Button Content="+"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Click="SendFolderToPs4_Click"
-                            Width="34"
-                            Padding="0,3"
+                            Width="32"
+                            Height="28"
+                            Padding="0"
                             FontSize="16"
                             FontWeight="SemiBold"
-                            Margin="0,0,8,0"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
                             ToolTip="Send decrypted save files to PS4 (/data/fakeusb/PS4/APOLLO)" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,8,0" />
                     <Button Content="Connect PS4" Style="{StaticResource SecondaryButtonStyle}" Click="ConnectPs4_Click" Margin="0,0,8,0" ToolTip="Connect to a jailbroken PS4 over FTP to view saves" />
                     <Button Content="Scan Drives" Style="{StaticResource SecondaryButtonStyle}" Click="ScanDrives_Click" Margin="0,0,8,0" ToolTip="Scan connected drives for PS4 saves" />
                     <Button x:Name="MoreMenuButton"
