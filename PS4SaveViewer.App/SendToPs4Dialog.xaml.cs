@@ -14,6 +14,7 @@ public partial class SendToPs4Dialog : Window
 {
     private readonly string _localSaveFolder;
     private readonly SaveItemViewModel? _incomingSave;
+    private readonly SaveItemViewModel _resolvedIncoming;
     private readonly TitleLookupService _lookup;
     private bool _isUploading;
 
@@ -32,22 +33,48 @@ public partial class SendToPs4Dialog : Window
         _localSaveFolder = localSaveFolder;
         _incomingSave = incomingSave;
         _lookup = lookup ?? new TitleLookupService();
-        SaveSummaryText.Text = $"Save: {displayTitle}";
+
+        string initialFolder = Ps4FtpService.SanitizeRemoteFolderName(
+            !string.IsNullOrWhiteSpace(defaultFolderName)
+                ? defaultFolderName
+                : Path.GetFileName(localSaveFolder));
+
+        _resolvedIncoming = ResolveIncomingViewModel(initialFolder, displayTitle);
+        SavePreviewCard.DataContext = _resolvedIncoming;
+        SaveFileCountText.Text = $"{_resolvedIncoming.Files.Count} file(s)";
 
         if (!string.IsNullOrWhiteSpace(ThemeManager.LastPs4Host))
             IpTextBox.Text = ThemeManager.LastPs4Host;
 
         PortTextBox.Text = ThemeManager.LastPs4Port > 0 ? ThemeManager.LastPs4Port.ToString() : "2121";
-        FolderNameTextBox.Text = Ps4FtpService.SanitizeRemoteFolderName(
-            !string.IsNullOrWhiteSpace(defaultFolderName)
-                ? defaultFolderName
-                : Path.GetFileName(localSaveFolder));
+        FolderNameTextBox.Text = initialFolder;
 
         ValidateInputs();
+        Loaded += SendToPs4Dialog_Loaded;
         if (string.IsNullOrWhiteSpace(IpTextBox.Text))
             IpTextBox.Focus();
         else
             FolderNameTextBox.Focus();
+    }
+
+    private async void SendToPs4Dialog_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (!_resolvedIncoming.HasIcon || _resolvedIncoming.RegionCode is "MULTI" or "UNKNOWN")
+        {
+            string? titleId = TitleRegionResolver.NormalizeTitleId(_resolvedIncoming.TitleId);
+            if (titleId is null) return;
+
+            try
+            {
+                var meta = await _lookup.LookupOnlineAsync(titleId, forceRefresh: false);
+                TitleLookupService.ApplyMetadataToSave(_resolvedIncoming.Model, meta);
+                _resolvedIncoming.RefreshMetadataBindings();
+            }
+            catch
+            {
+                // Keep local metadata if offline
+            }
+        }
     }
 
     private void Input_Changed(object sender, TextChangedEventArgs e)
@@ -90,9 +117,8 @@ public partial class SendToPs4Dialog : Window
             if (conflicts.TryGetValue(folderName, out var existingSave))
             {
                 SetBusy(false);
-                var incomingVm = ResolveIncomingViewModel(folderName);
                 var conflict = new OverwriteConflictItem(
-                    incomingVm,
+                    _resolvedIncoming,
                     new SaveItemViewModel(existingSave),
                     folderName,
                     isCompact: false);
@@ -135,7 +161,7 @@ public partial class SendToPs4Dialog : Window
         }
     }
 
-    private SaveItemViewModel ResolveIncomingViewModel(string folderName)
+    private SaveItemViewModel ResolveIncomingViewModel(string folderName, string? fallbackTitle = null)
     {
         if (_incomingSave is not null)
             return _incomingSave;
@@ -151,7 +177,8 @@ public partial class SendToPs4Dialog : Window
             Id = $"LOCAL:{_localSaveFolder}",
             Format = SaveFormat.Decrypted,
             SavePath = _localSaveFolder,
-            GameName = folderName,
+            TitleId = TitleRegionResolver.NormalizeTitleId(folderName) ?? "UNKNOWN",
+            GameName = string.IsNullOrWhiteSpace(fallbackTitle) ? folderName : fallbackTitle,
             SaveDirectoryName = folderName,
             LastModifiedUtc = Directory.Exists(_localSaveFolder) ? Directory.GetLastWriteTimeUtc(_localSaveFolder) : DateTime.UtcNow
         });

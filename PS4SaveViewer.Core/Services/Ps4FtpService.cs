@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using PS4SaveViewer.Core.Models;
@@ -18,13 +19,24 @@ public sealed record Ps4AccountInfo(string UserId, string Username)
         : $"{Username} ({UserId})";
 }
 
+public sealed record DecryptTransferResult(
+    string LocalFolder,
+    string RemoteDecryptedPath,
+    int TransferredFileCount,
+    int PayloadReportedFileCount);
+
 public static partial class Ps4FtpService
 {
     public const string FakeUsbApolloRoot = "/data/fakeusb/PS4/APOLLO";
     public const string FakeUsbSaveDataRoot = "/data/fakeusb/PS4/SAVEDATA";
+    public const string DecryptedSavesRoot = "/data/decryptedSaves";
+    public const int DefaultBinLoaderPort = 9090;
 
     [GeneratedRegex(@"^[0-9a-fA-F]{8,16}$")]
     private static partial Regex UserFolderRegex();
+
+    [GeneratedRegex(@"^/user/home/([^/]+)/savedata/([^/]+)/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex HddSavePathRegex();
 
     public static async Task<List<Ps4AccountInfo>> DiscoverAccountsAsync(
         string host,
@@ -260,6 +272,201 @@ public static partial class Ps4FtpService
         }
 
         return targetFolder;
+    }
+
+    public static bool TryExtractHddSaveTarget(SaveItem save, out string userId, out string titleDir, out string dirName)
+    {
+        userId = string.Empty;
+        titleDir = string.Empty;
+        dirName = save.SaveDirectoryName ?? string.Empty;
+
+        if (save.Format != SaveFormat.Ps4Ftp || string.IsNullOrWhiteSpace(save.RemotePath) || string.IsNullOrWhiteSpace(dirName))
+            return false;
+
+        var m = HddSavePathRegex().Match(save.RemotePath.Trim());
+        if (!m.Success) return false;
+
+        userId = m.Groups[1].Value;
+        titleDir = m.Groups[2].Value;
+        return !string.IsNullOrWhiteSpace(userId) && !string.IsNullOrWhiteSpace(titleDir);
+    }
+
+    public static async Task SendPayloadToPs4Async(
+        string host,
+        int binLoaderPort,
+        byte[] payloadBytes,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+            throw new ArgumentException("PS4 IP address is required.", nameof(host));
+        if (payloadBytes is null || payloadBytes.Length == 0)
+            throw new ArgumentException("Payload buffer is empty.", nameof(payloadBytes));
+
+        using var tcp = new TcpClient();
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        connectCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+        await tcp.ConnectAsync(host.Trim(), binLoaderPort, connectCts.Token);
+        await using var stream = tcp.GetStream();
+
+        const int chunkSize = 16384;
+        for (int offset = 0; offset < payloadBytes.Length; offset += chunkSize)
+        {
+            ct.ThrowIfCancellationRequested();
+            int len = Math.Min(chunkSize, payloadBytes.Length - offset);
+            await stream.WriteAsync(payloadBytes.AsMemory(offset, len), ct);
+        }
+
+        await stream.FlushAsync(ct);
+    }
+
+    public static async Task<DecryptTransferResult> DecryptAndDownloadHddSaveAsync(
+        SaveItem save,
+        byte[] payloadBytes,
+        string localDestinationRoot,
+        int binLoaderPort = DefaultBinLoaderPort,
+        bool removeRemoteTempAfterDownload = true,
+        IProgress<string>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (!TryExtractHddSaveTarget(save, out string userId, out string titleDir, out string dirName) ||
+            string.IsNullOrWhiteSpace(save.RemoteHost))
+        {
+            throw new InvalidOperationException("Only encrypted internal PS4 HDD saves can be decrypted with the PS4 payload.");
+        }
+
+        string host = save.RemoteHost;
+        int ftpPort = save.RemotePort > 0 ? save.RemotePort : 2121;
+
+        string folderName = BuildFakeUsbTargetFolderName(save);
+        string remoteOutDir = $"{DecryptedSavesRoot}/{folderName}";
+        string jobRemotePath = $"{DecryptedSavesRoot}/.job.txt";
+        string statusRemotePath = $"{DecryptedSavesRoot}/.status.txt";
+
+        using var ftp = new Ps4FtpClient(host, ftpPort);
+        progress?.Report($"Preparing decryption job on {host}:{ftpPort}...");
+        await ftp.ConnectAsync(ct: ct);
+
+        await ftp.EnsureDirectoryExistsAsync(DecryptedSavesRoot, ct);
+        try { await ftp.DeleteFileAsync(statusRemotePath, ct); } catch { }
+        if (await ftp.DirectoryExistsAsync(remoteOutDir, ct))
+        {
+            progress?.Report($"Cleaning previous temporary folder {remoteOutDir}...");
+            await ftp.DeleteDirectoryRecursiveAsync(remoteOutDir, ct);
+        }
+
+        string jobText = $"USER_ID={userId}\nTITLE_ID={titleDir}\nDIR_NAME={dirName}\nOUT_DIR={remoteOutDir}\n";
+        await ftp.UploadBytesAsync(jobRemotePath, Encoding.UTF8.GetBytes(jobText), ct);
+
+        progress?.Report($"Sending decryption payload to {host}:{binLoaderPort}...");
+        await SendPayloadToPs4Async(host, binLoaderPort, payloadBytes, ct);
+
+        progress?.Report("Payload sent! Waiting for PS4 to mount and decrypt save...");
+        DateTime startUtc = DateTime.UtcNow;
+        bool sawAnyStatus = false;
+        string lastReportedLine = string.Empty;
+        int reportedFiles = 0;
+
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            byte[]? statusBytes = await ftp.DownloadBytesAsync(statusRemotePath, 32768, ct);
+            if (statusBytes is { Length: > 0 })
+            {
+                sawAnyStatus = true;
+                var statusMap = ParseKeyValueStatus(Encoding.UTF8.GetString(statusBytes));
+                statusMap.TryGetValue("STATE", out string? state);
+                statusMap.TryGetValue("MSG", out string? msg);
+                statusMap.TryGetValue("FILES", out string? filesStr);
+                int.TryParse(filesStr, out reportedFiles);
+
+                string uiMsg = string.IsNullOrWhiteSpace(msg)
+                    ? $"PS4 status: {state ?? "WORKING"}"
+                    : (reportedFiles > 0 && string.Equals(state, "COPYING", StringComparison.OrdinalIgnoreCase)
+                        ? $"PS4: {msg} ({reportedFiles} file(s))"
+                        : $"PS4: {msg}");
+
+                if (!string.Equals(uiMsg, lastReportedLine, StringComparison.Ordinal))
+                {
+                    lastReportedLine = uiMsg;
+                    progress?.Report(uiMsg);
+                }
+
+                if (string.Equals(state, "ERROR", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { await ftp.DeleteFileAsync(jobRemotePath, ct); } catch { }
+                    throw new IOException(string.IsNullOrWhiteSpace(msg) ? "PS4 payload reported an error." : msg);
+                }
+
+                if (string.Equals(state, "COMPLETE", StringComparison.OrdinalIgnoreCase))
+                    break;
+            }
+            else if (!sawAnyStatus && (DateTime.UtcNow - startUtc).TotalSeconds > 25)
+            {
+                throw new TimeoutException(
+                    $"Timed out waiting for PS4 payload response on port {binLoaderPort}. Ensure GoldHEN BinLoader Server is enabled in GoldHEN Settings.");
+            }
+
+            if ((DateTime.UtcNow - startUtc).TotalMinutes > 5)
+                throw new TimeoutException("Timed out waiting for PS4 decryption to complete.");
+
+            await Task.Delay(500, ct);
+        }
+
+        // Pull all decrypted files from /data/decryptedSaves/<FolderName> to PC
+        var allRemoteFiles = new List<(string RelPath, FtpEntry Entry)>();
+        await CollectRemoteFilesRecursiveAsync(ftp, remoteOutDir, string.Empty, 0, allRemoteFiles, ct);
+        if (allRemoteFiles.Count == 0)
+            throw new IOException($"PS4 reported completion, but no decrypted files were found in '{remoteOutDir}'.");
+
+        string localTargetFolder = Path.Combine(localDestinationRoot, SanitizeLocalFolderName(folderName));
+        Directory.CreateDirectory(localTargetFolder);
+
+        for (int i = 0; i < allRemoteFiles.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (relPath, entry) = allRemoteFiles[i];
+            string relUnix = relPath.Replace('\\', '/').TrimStart('/');
+            string remoteFile = $"{remoteOutDir.TrimEnd('/')}/{relUnix}";
+            string localFile = Path.Combine(localTargetFolder, relUnix.Replace('/', Path.DirectorySeparatorChar));
+
+            progress?.Report($"Transferring decrypted file ({i + 1}/{allRemoteFiles.Count}): {relUnix}");
+            await ftp.DownloadToFileAsync(remoteFile, localFile, ct);
+
+            if (entry.ModifiedUtc != DateTime.MinValue)
+            {
+                try { File.SetLastWriteTimeUtc(localFile, entry.ModifiedUtc); } catch { }
+            }
+        }
+
+        try { await ftp.DeleteFileAsync(jobRemotePath, ct); } catch { }
+        try { await ftp.DeleteFileAsync(statusRemotePath, ct); } catch { }
+        if (removeRemoteTempAfterDownload)
+        {
+            try { await ftp.DeleteDirectoryRecursiveAsync(remoteOutDir, ct); } catch { }
+        }
+
+        return new DecryptTransferResult(
+            localTargetFolder,
+            remoteOutDir,
+            allRemoteFiles.Count,
+            reportedFiles > 0 ? reportedFiles : allRemoteFiles.Count);
+    }
+
+    private static Dictionary<string, string> ParseKeyValueStatus(string text)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string rawLine in text.Split('\n'))
+        {
+            string line = rawLine.TrimEnd('\r', '\n');
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            string key = line[..eq].Trim();
+            string val = line[(eq + 1)..].Trim();
+            map[key] = val;
+        }
+        return map;
     }
 
     public static async Task DeleteSaveAsync(SaveItem save, CancellationToken ct = default)

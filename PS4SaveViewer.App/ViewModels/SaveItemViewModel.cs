@@ -59,6 +59,7 @@ public sealed class SaveItemViewModel : INotifyPropertyChanged
     public bool CanOpenInExplorer => !Model.SavePath.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase);
     public bool CanSendToFakeUsb => Model.CanSendToFakeUsb;
     public bool CanDownloadFromPs4 => Model.CanDownloadFromPs4;
+    public bool CanDecryptWithPayload => Model.CanDecryptWithPayload;
     public bool CanDeleteSave => Model.CanDelete;
     public string DeleteToolTip => CanDeleteSave
         ? "Permanently delete this save"

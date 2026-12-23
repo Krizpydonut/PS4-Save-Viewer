@@ -83,6 +83,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             _selectedSave = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasSelectedSave));
+            OnPropertyChanged(nameof(ShowConvertRegionButton));
             OnPropertyChanged(nameof(ShowInspectorSendButton));
             OnPropertyChanged(nameof(ShowInspectorDownloadButton));
             OnPropertyChanged(nameof(CanInspectorDelete));
@@ -109,6 +110,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string InspectorDownloadButtonText => HasMultipleSelected && SelectedDownloadableCount > 0 ? $"Download {SelectedDownloadableCount} to PC" : "Download to PC";
     public string InspectorDeleteButtonText => HasMultipleSelected && SelectedDeletableCount > 1 ? $"Delete {SelectedDeletableCount} Saves" : "Delete";
     public bool HasAnySaves => AllSaves.Count > 0;
+    public bool ShowConvertRegionButton => HasSelectedSave && !HasMultipleSelected;
 
     public void UpdateSelection(IEnumerable<SaveItemViewModel> items)
     {
@@ -121,6 +123,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(HasMultipleSelected));
+        OnPropertyChanged(nameof(ShowConvertRegionButton));
         OnPropertyChanged(nameof(SelectionIndicatorText));
         OnPropertyChanged(nameof(SelectedSendableCount));
         OnPropertyChanged(nameof(SelectedDownloadableCount));

@@ -632,6 +632,9 @@ public partial class MainWindow : Window
                             ? $"Download {downloadableCount} Saves to PC..."
                             : "Download to PC...";
                         break;
+                    case "CtxDecryptDownload":
+                        mi.Visibility = (!isMulti && vm.CanDecryptWithPayload) ? Visibility.Visible : Visibility.Collapsed;
+                        break;
                     case "CtxOpenFolder":
                         mi.Visibility = vm.CanOpenInExplorer ? Visibility.Visible : Visibility.Collapsed;
                         break;
@@ -770,6 +773,62 @@ public partial class MainWindow : Window
         var group = GetContextMenuGroup(sender);
         if (group is null || group.Saves.Count == 0) return;
         await RunDeleteWithConfirmationAsync(group.Saves);
+    }
+
+    private async void DecryptAndDownload_Click(object sender, RoutedEventArgs e)
+    {
+        var save = _vm.SelectedSave;
+        if (save is null || !save.CanDecryptWithPayload) return;
+
+        var dialog = new DecryptPs4SaveDialog(save)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() != true || dialog.Result is null)
+            return;
+
+        var res = dialog.Result;
+        if (dialog.ShouldLoadIntoViewer)
+        {
+            await _vm.LoadPathsAsync(new[] { res.LocalFolder }, append: true);
+        }
+
+        bool openFolder = AppDialog.Confirm(
+            this,
+            "Decryption & Transfer Complete",
+            $"Decrypted and transferred {res.TransferredFileCount} file(s) to your PC!\n\nSaved to:\n{res.LocalFolder}",
+            confirmText: "Open Folder",
+            cancelText: "Close");
+
+        if (openFolder)
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{res.LocalFolder}\"") { UseShellExecute = true });
+        }
+    }
+
+    private async void ConvertRegion_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ConvertRegionDialog(_vm)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() != true || dialog.ConvertResult is null)
+            return;
+
+        var res = dialog.ConvertResult;
+        await _vm.LoadPathsAsync(new[] { res.OutputFolder }, append: true);
+
+        bool openFolder = AppDialog.Confirm(
+            this,
+            "Region Conversion Complete",
+            $"Converted {res.SourceTitleId} -> {res.TargetTitleId} ({res.CopiedPayloadFileCount} payload file(s)).\n\nSaved to:\n{res.OutputFolder}\n\nIt has been loaded into PS4 Save Viewer. Open the folder in File Explorer?",
+            confirmText: "Open Folder",
+            cancelText: "Close");
+
+        if (openFolder)
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{res.OutputFolder}\"") { UseShellExecute = true });
     }
 
     private void CopyTitleId_Click(object sender, RoutedEventArgs e)

@@ -29,6 +29,7 @@ internal static class Program
         await RunAsync("SaveArchiveService creates backup ZIP, extracts saves, and blocks Zip-Slip", TestSaveArchiveService);
         Run("SaveNotesService persists per-save notes to JSON", TestSaveNotesService);
         Run("SaveSyncService compares active saves against PC backup folder", TestSaveSyncService);
+        Run("SaveRegionConverterService validates region pairs and swaps decrypted payload safely", TestSaveRegionConverterService);
 
         Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -475,6 +476,50 @@ internal static class Program
 
             await Ps4FtpService.DeleteSaveAsync(localScanned[0]);
             Assert(!Directory.Exists(downloadedFolder), "Local save folder was not deleted");
+
+            // Test BinLoader payload decryption + /data/decryptedSaves status polling + transfer to PC
+            Assert(save.CanDecryptWithPayload, "PS4 HDD save should support payload decryption");
+            using var mockBinLoader = new TcpListener(IPAddress.Loopback, 0);
+            mockBinLoader.Start();
+            int binPort = ((IPEndPoint)mockBinLoader.LocalEndpoint).Port;
+            byte[] fakePayload = File.Exists(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "PS4SaveViewer.App", "Assets", "ps4_save_decrypt.bin"))
+                ? File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "PS4SaveViewer.App", "Assets", "ps4_save_decrypt.bin"))
+                : new byte[] { 0xE9, 0x00, 0x00, 0x00, 0x00, 0xC3 };
+
+            var payloadTask = Task.Run(async () =>
+            {
+                using var tcpClient = await mockBinLoader.AcceptTcpClientAsync();
+                using var net = tcpClient.GetStream();
+                using var ms = new MemoryStream();
+                await net.CopyToAsync(ms);
+                Assert(ms.Length == fakePayload.Length, $"BinLoader expected {fakePayload.Length} payload bytes, got {ms.Length}");
+
+                // Simulate PS4 payload writing decrypted output + COMPLETE status
+                ftpServer.SeedFakeUsbFile("/data/decryptedSaves/CUSA00411_SAVE00/sce_sys/param.sfo", sfoBytes);
+                ftpServer.SeedFakeUsbFile("/data/decryptedSaves/CUSA00411_SAVE00/save_decrypted.dat", Encoding.UTF8.GetBytes("DECRYPTED_HDD_SAVE"));
+                ftpServer.SeedFakeUsbFile("/data/decryptedSaves/.status.txt",
+                    Encoding.UTF8.GetBytes("STATE=COMPLETE\nFILES=2\nOUT_DIR=/data/decryptedSaves/CUSA00411_SAVE00\nMSG=Decryption Complete!\n"));
+            });
+
+            var statuses = new List<string>();
+            var decryptOut = Path.Combine(tempCache, "decrypted_pc");
+            var res = await Ps4FtpService.DecryptAndDownloadHddSaveAsync(
+                save,
+                fakePayload,
+                decryptOut,
+                binLoaderPort: binPort,
+                removeRemoteTempAfterDownload: true,
+                progress: new Progress<string>(s => statuses.Add(s)));
+
+            await payloadTask;
+            Assert(res.TransferredFileCount == 2, $"Expected 2 decrypted files transferred, got {res.TransferredFileCount}");
+            Assert(File.ReadAllText(Path.Combine(res.LocalFolder, "save_decrypted.dat")) == "DECRYPTED_HDD_SAVE",
+                "Transferred decrypted file content mismatch");
+            Assert(File.Exists(Path.Combine(res.LocalFolder, "sce_sys", "param.sfo")),
+                "Transferred decrypted sce_sys/param.sfo missing");
+            Assert(!ftpServer.HasFile("/data/decryptedSaves/.job.txt"), "Remote .job.txt should be cleaned up");
+            Assert(!ftpServer.HasFile("/data/decryptedSaves/.status.txt"), "Remote .status.txt should be cleaned up");
+            Assert(!ftpServer.HasFile("/data/decryptedSaves/CUSA00411_SAVE00/save_decrypted.dat"), "Remote temp folder should be cleaned up");
         }
         finally
         {
@@ -642,6 +687,115 @@ internal static class Program
             Assert(results["3"].Status == SaveSyncStatus.NewerOnPc, $"Expected NewerOnPc, got {results["3"].Status}");
             Assert(results["4"].Status == SaveSyncStatus.NotBackedUp, $"Expected NotBackedUp, got {results["4"].Status}");
             Assert(results["5"].Status == SaveSyncStatus.Synced, $"Expected Synced on matching file sizes despite 8h clock skew, got {results["5"].Status}");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static void TestSaveRegionConverterService()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "ps4sv_region_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string sourceDir = Path.Combine(tempRoot, "eu_source");
+            string dummyEuDir = Path.Combine(tempRoot, "eu_dummy");
+            string dummyUsDir = Path.Combine(tempRoot, "us_dummy");
+            string outDir = Path.Combine(tempRoot, "converted_us");
+
+            Directory.CreateDirectory(Path.Combine(sourceDir, "sce_sys"));
+            Directory.CreateDirectory(Path.Combine(sourceDir, "nested"));
+            File.WriteAllBytes(
+                Path.Combine(sourceDir, "sce_sys", "param.sfo"),
+                BuildSyntheticSfo(0x1111222233334444UL, "Game EU", "Chapter 5", "Level 42", "SAVEDATA01", 8, 1));
+            File.WriteAllBytes(Path.Combine(sourceDir, "sce_sys", "keystone"), [1, 2, 3]);
+            File.WriteAllBytes(Path.Combine(sourceDir, "sce_sys", "icon0.png"), [4, 5]);
+            File.WriteAllBytes(Path.Combine(sourceDir, "save.dat"), [10, 20, 30, 40]);
+            File.WriteAllBytes(Path.Combine(sourceDir, "nested", "chunk.bin"), [50, 60]);
+
+            Directory.CreateDirectory(Path.Combine(dummyEuDir, "sce_sys"));
+            File.WriteAllBytes(
+                Path.Combine(dummyEuDir, "sce_sys", "param.sfo"),
+                BuildSyntheticSfo(0x9999888877776666UL, "Game EU 2", "Empty", "None", "SAVEDATA00", 4, 0));
+
+            Directory.CreateDirectory(Path.Combine(dummyUsDir, "sce_sys"));
+            File.WriteAllBytes(
+                Path.Combine(dummyUsDir, "sce_sys", "param.sfo"),
+                BuildSyntheticSfo(0x9999888877776666UL, "Game US", "New Save", "Empty", "SAVEDATA00", 4, 0));
+            File.WriteAllBytes(Path.Combine(dummyUsDir, "sce_sys", "keystone"), [9, 8, 7]);
+            File.WriteAllBytes(Path.Combine(dummyUsDir, "old_dummy.dat"), [99]);
+
+            var sourceSave = new SaveItem
+            {
+                Id = "src-eu",
+                SavePath = sourceDir,
+                Format = SaveFormat.Decrypted,
+                TitleId = "CUSA00001",
+                RegionCode = "EU",
+                GameName = "Game EU",
+                Subtitle = "Chapter 5",
+                Detail = "Level 42",
+                SaveDirectoryName = "SAVEDATA01"
+            };
+
+            var dummyEuSameRegion = new SaveItem
+            {
+                Id = "dst-eu",
+                SavePath = dummyEuDir,
+                Format = SaveFormat.Decrypted,
+                TitleId = "CUSA00099",
+                RegionCode = "EU",
+                GameName = "Game EU 2",
+                SaveDirectoryName = "SAVEDATA00"
+            };
+
+            var dummyUsDiffRegion = new SaveItem
+            {
+                Id = "dst-us",
+                SavePath = dummyUsDir,
+                Format = SaveFormat.Decrypted,
+                TitleId = "CUSA00002",
+                RegionCode = "US",
+                GameName = "Game US",
+                Subtitle = "New Save",
+                Detail = "Empty",
+                SaveDirectoryName = "SAVEDATA00"
+            };
+
+            var sameSaveCheck = SaveRegionConverterService.ValidatePair(sourceSave, sourceSave);
+            Assert(!sameSaveCheck.IsValid, "Same folder pair should be rejected.");
+
+            var sameRegionCheck = SaveRegionConverterService.ValidatePair(sourceSave, dummyEuSameRegion);
+            Assert(!sameRegionCheck.IsValid, "Same region pair should be rejected.");
+            Assert(sameRegionCheck.ErrorMessage?.Contains("same region", StringComparison.OrdinalIgnoreCase) == true,
+                $"Expected same region error message, got: {sameRegionCheck.ErrorMessage}");
+
+            var validCheck = SaveRegionConverterService.ValidatePair(sourceSave, dummyUsDiffRegion);
+            Assert(validCheck.IsValid, $"Valid cross-region pair was rejected: {validCheck.ErrorMessage}");
+
+            var result = SaveRegionConverterService.ConvertDecryptedSaveRegion(sourceSave, dummyUsDiffRegion, outDir, copySlotDescriptions: true);
+            Assert(result.CopiedPayloadFileCount == 2, $"Expected 2 payload files copied, got {result.CopiedPayloadFileCount}");
+            Assert(result.TargetTitleId == "CUSA00002", $"Expected target CUSA00002, got {result.TargetTitleId}");
+            Assert(result.UpdatedSfoDescriptions, "Expected SFO descriptions to be updated.");
+
+            Assert(File.Exists(Path.Combine(outDir, "save.dat")) && File.ReadAllBytes(Path.Combine(outDir, "save.dat")).SequenceEqual(new byte[] { 10, 20, 30, 40 }),
+                "Converted payload save.dat mismatch.");
+            Assert(File.Exists(Path.Combine(outDir, "nested", "chunk.bin")) && File.ReadAllBytes(Path.Combine(outDir, "nested", "chunk.bin")).SequenceEqual(new byte[] { 50, 60 }),
+                "Converted nested payload chunk.bin mismatch.");
+            Assert(!File.Exists(Path.Combine(outDir, "old_dummy.dat")),
+                "Dummy payload file old_dummy.dat should not be in converted output.");
+            Assert(File.ReadAllBytes(Path.Combine(outDir, "sce_sys", "keystone")).SequenceEqual(new byte[] { 9, 8, 7 }),
+                "Target dummy keystone was not preserved.");
+
+            var parsedOut = SfoParser.Parse(File.ReadAllBytes(Path.Combine(outDir, "sce_sys", "param.sfo")));
+            Assert(parsedOut.MainTitle == "Game US", $"Expected target MainTitle 'Game US', got '{parsedOut.MainTitle}'");
+            Assert(parsedOut.GetString("SAVEDATA_DIRECTORY") == "SAVEDATA00", $"Expected target SAVEDATA_DIRECTORY 'SAVEDATA00', got '{parsedOut.GetString("SAVEDATA_DIRECTORY")}'");
+            Assert(parsedOut.AccountIdHex == "9999888877776666", $"Expected target AccountId preserved, got {parsedOut.AccountIdHex}");
+            Assert(parsedOut.SubTitle == "Chapter 5", $"Expected SubTitle 'Chapter 5', got '{parsedOut.SubTitle}'");
+            Assert(parsedOut.Detail == "Level 42", $"Expected Detail 'Level 42', got '{parsedOut.Detail}'");
         }
         finally
         {

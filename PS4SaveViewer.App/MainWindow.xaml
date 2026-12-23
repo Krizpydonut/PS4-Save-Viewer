@@ -116,6 +116,7 @@
         <ContextMenu x:Key="SaveCardContextMenu" Opened="SaveCardContextMenu_Opened">
             <MenuItem Name="CtxSend" Header="Send to PS4 (Fake USB)..." Click="SendSelectedToPs4_Click" />
             <MenuItem Name="CtxDownload" Header="Download to PC..." Click="DownloadFromPs4_Click" />
+            <MenuItem Name="CtxDecryptDownload" Header="Decrypt &amp; Download to PC..." Click="DecryptAndDownload_Click" />
             <MenuItem Header="Backup as ZIP..." Click="BackupSelectedZip_Click" />
             <MenuItem Header="Edit Note..." Click="EditNote_Click" />
             <Separator />
@@ -255,6 +256,12 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Convert Region"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="ConvertRegion_Click"
+                            Visibility="{Binding ShowConvertRegionButton, Converter={StaticResource BoolToVis}}"
+                            Margin="0,0,8,0"
+                            ToolTip="Convert a decrypted save to a different region using a dummy save" />
                     <Button Content="Open Folder" Style="{StaticResource PrimaryButtonStyle}" Click="OpenFolder_Click" Margin="0,0,8,0" />
                     <Button Content="Connect PS4" Style="{StaticResource SecondaryButtonStyle}" Click="ConnectPs4_Click" Margin="0,0,8,0" ToolTip="Connect to a jailbroken PS4 over FTP to view saves" />
                     <Button Content="Scan Drives" Style="{StaticResource SecondaryButtonStyle}" Click="ScanDrives_Click" Margin="0,0,8,0" ToolTip="Scan connected drives for PS4 saves" />
@@ -646,6 +653,14 @@
                                             FontSize="12"
                                             Margin="0,0,0,6"
                                             ToolTip="Upload decrypted save(s) to /data/fakeusb/PS4/APOLLO/ on your PS4" />
+                                    <Button Content="Decrypt &amp; Download"
+                                            Style="{StaticResource PrimaryButtonStyle}"
+                                            Click="DecryptAndDownload_Click"
+                                            Visibility="{Binding CanDecryptWithPayload, Converter={StaticResource BoolToVis}}"
+                                            Padding="11,5.5"
+                                            FontSize="12"
+                                            Margin="0,0,0,6"
+                                            ToolTip="Send payload to decrypt this PS4 HDD save into /data/decryptedSaves and transfer it to your PC" />
                                     <Button Content="{Binding DataContext.InspectorDownloadButtonText, RelativeSource={RelativeSource AncestorType=Window}}"
                                             Style="{StaticResource PrimaryButtonStyle}"
                                             Click="DownloadFromPs4_Click"

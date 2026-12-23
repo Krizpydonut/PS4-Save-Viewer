@@ -30,6 +30,8 @@ public static class ThemeManager
     public static bool IsDarkMode { get; private set; }
     public static string LastPs4Host { get; private set; } = string.Empty;
     public static int LastPs4Port { get; private set; } = 2121;
+    public static int LastBinLoaderPort { get; private set; } = 9090;
+    public static string LastDecryptOutputDir { get; private set; } = string.Empty;
 
     public static event EventHandler<bool>? ThemeChanged;
 
@@ -46,6 +48,8 @@ public static class ThemeManager
             CurrentMode = mode;
         LastPs4Host = settings.LastPs4Host ?? string.Empty;
         LastPs4Port = settings.LastPs4Port > 0 ? settings.LastPs4Port : 2121;
+        LastBinLoaderPort = settings.LastBinLoaderPort > 0 ? settings.LastBinLoaderPort : 9090;
+        LastDecryptOutputDir = settings.LastDecryptOutputDir ?? string.Empty;
 
         ApplyTheme();
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -69,6 +73,13 @@ public static class ThemeManager
     {
         LastPs4Host = host.Trim();
         LastPs4Port = port > 0 ? port : 2121;
+        SaveSettings();
+    }
+
+    public static void SaveDecryptPreferences(int binLoaderPort, string outputDir)
+    {
+        LastBinLoaderPort = binLoaderPort > 0 ? binLoaderPort : 9090;
+        LastDecryptOutputDir = outputDir.Trim();
         SaveSettings();
     }
 
@@ -162,6 +173,8 @@ public static class ThemeManager
         public string ThemeMode { get; set; } = "System";
         public string? LastPs4Host { get; set; }
         public int LastPs4Port { get; set; } = 2121;
+        public int LastBinLoaderPort { get; set; } = 9090;
+        public string? LastDecryptOutputDir { get; set; }
     }
 
     private static UserSettings LoadSettings()
@@ -187,7 +200,9 @@ public static class ThemeManager
             {
                 ThemeMode = CurrentMode.ToString(),
                 LastPs4Host = LastPs4Host,
-                LastPs4Port = LastPs4Port
+                LastPs4Port = LastPs4Port,
+                LastBinLoaderPort = LastBinLoaderPort,
+                LastDecryptOutputDir = LastDecryptOutputDir
             };
             string json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(SettingsPath, json);

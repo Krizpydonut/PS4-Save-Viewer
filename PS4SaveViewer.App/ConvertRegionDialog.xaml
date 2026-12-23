@@ -1,0 +1,217 @@
+<Window x:Class="PS4SaveViewer.App.ConvertRegionDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:converters="clr-namespace:PS4SaveViewer.App.Converters"
+        Title="Convert Save Region"
+        Icon="pack://application:,,,/Assets/app_icon.ico"
+        Width="600"
+        SizeToContent="Height"
+        MaxHeight="760"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Window.Resources>
+        <converters:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <converters:BoolToVisibilityConverter x:Key="InverseBoolToVis" Invert="True" />
+    </Window.Resources>
+
+    <Border Padding="22">
+        <StackPanel>
+            <TextBlock Text="Convert Save Region" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock Text="Select the decrypted save file you want to convert, then select a dummy save file from a different region."
+                       FontSize="12.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,4,0,12"
+                       TextWrapping="Wrap" />
+
+            <!-- Experimental Warning -->
+            <StackPanel Margin="0,0,0,14">
+                <TextBlock Text="Experimental — Not Guaranteed for Every Game"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="#EF4444" />
+                <TextBlock Text="Region conversion only swaps the PS4 container metadata. Games with custom internal checksums, extra inner encryption, or region-specific file formats may fail to load or appear corrupted. Always keep backups of your original saves."
+                           FontSize="11.5"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Margin="0,3,0,0"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- STEP 1: Source Save -->
+            <TextBlock Text="1. Save to Convert (Source — e.g., EU)"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,6" />
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0">
+                    <ComboBox x:Name="SourceComboBox"
+                              SelectionChanged="Picker_SelectionChanged" />
+                    <TextBlock x:Name="SourceComboPlaceholder"
+                               Text="Select a save to convert..."
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="12"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center"
+                               Margin="11,0,28,0" />
+                </Grid>
+                <Button Grid.Column="2"
+                        Content="Browse Folder..."
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="BrowseSource_Click"
+                        Padding="12,6.5" />
+            </Grid>
+
+            <!-- Source Preview Card -->
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="9"
+                    Padding="9,7"
+                    Margin="0,0,0,14">
+                <Grid>
+                    <TextBlock x:Name="SourceEmptyText"
+                               Text="No decrypted source save selected yet."
+                               FontSize="12"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="4,6" />
+                    <Grid x:Name="SourceCardContent" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="64" Height="36" CornerRadius="5" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                            <Grid>
+                                <TextBlock Text="PS4" FontWeight="SemiBold" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                <Image Source="{Binding IconImage}" Stretch="Uniform"
+                                       Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding GameName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding DisplaySubtitle}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,1,0,3" />
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <Border Background="{Binding RegionBadgeBackground}" CornerRadius="3.5" Padding="4,0.5" Margin="0,0,5,0">
+                                    <TextBlock Text="{Binding RegionCode}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
+                                </Border>
+                                <TextBlock x:Name="SourcePayloadInfoText" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="{Binding CompactSize}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,2,0" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- STEP 2: Target Dummy Save -->
+            <TextBlock Text="2. Dummy Save File (Different Region — e.g., US)"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,6" />
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0">
+                    <ComboBox x:Name="DummyComboBox"
+                              SelectionChanged="Picker_SelectionChanged" />
+                    <TextBlock x:Name="DummyComboPlaceholder"
+                               Text="Select a different-region dummy save..."
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="12"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center"
+                               Margin="11,0,28,0" />
+                </Grid>
+                <Button Grid.Column="2"
+                        Content="Browse Dummy..."
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="BrowseDummy_Click"
+                        Padding="12,6.5" />
+            </Grid>
+
+            <!-- Dummy Preview Card -->
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="9"
+                    Padding="9,7"
+                    Margin="0,0,0,12">
+                <Grid>
+                    <TextBlock x:Name="DummyEmptyText"
+                               Text="Select a dummy decrypted save from a different region."
+                               FontSize="12"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Margin="4,6" />
+                    <Grid x:Name="DummyCardContent" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="64" Height="36" CornerRadius="5" Background="{DynamicResource BgSubtleBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                            <Grid>
+                                <TextBlock Text="PS4" FontWeight="SemiBold" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                <Image Source="{Binding IconImage}" Stretch="Uniform"
+                                       Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding GameName}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding DisplaySubtitle}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,1,0,3" />
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding TitleId}" FontFamily="Consolas" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <Border Background="{Binding RegionBadgeBackground}" CornerRadius="3.5" Padding="4,0.5" Margin="0,0,5,0">
+                                    <TextBlock Text="{Binding RegionCode}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding RegionBadgeForeground}" />
+                                </Border>
+                                <TextBlock x:Name="DummyPayloadInfoText" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="{Binding CompactSize}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="8,0,2,0" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Options -->
+            <CheckBox x:Name="CopyDescriptionsCheckBox"
+                      Content="Copy slot subtitle &amp; detail text from source save (keeps target Title ID &amp; keystone)"
+                      IsChecked="True"
+                      FontSize="12"
+                      Foreground="{DynamicResource TextSecondaryBrush}"
+                      Margin="0,0,0,12" />
+
+            <!-- Validation / Compatibility Status -->
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="11,9"
+                    Margin="0,0,0,16">
+                <TextBlock x:Name="StatusText"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <!-- Buttons -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancel" Style="{StaticResource SecondaryButtonStyle}" Click="Cancel_Click" Width="90" Margin="0,0,10,0" IsCancel="True" />
+                <Button x:Name="ConvertButton" Content="Convert Region..." Style="{StaticResource PrimaryButtonStyle}" Click="Convert_Click" MinWidth="145" IsDefault="True" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

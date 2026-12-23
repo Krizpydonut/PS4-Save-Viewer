@@ -3,6 +3,7 @@ bin/
 obj/
 out/
 publish/
+PS4SaveDecryptPayload/build/
 
 # Root-level local executable & runtime copies (distribute via GitHub Releases instead)
 /PS4SaveViewer.exe

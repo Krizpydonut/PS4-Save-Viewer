@@ -13,6 +13,7 @@
   <ItemGroup>
     <Resource Include="Assets\app_icon.png" />
     <Resource Include="Assets\app_icon.ico" />
+    <EmbeddedResource Include="Assets\ps4_save_decrypt.bin" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PS4SaveViewer.Core\PS4SaveViewer.Core.csproj" />
