@@ -93,6 +93,12 @@ dotnet run --project PS4SaveViewer.Tests\PS4SaveViewer.Tests.csproj -c Release
 
 ---
 
+## Credits
+
+- **[Apollo Save Tool (PS4)](https://github.com/bucanero/apollo-ps4)** by **bucanero** — Reference for PS4 save mounting/decryption behavior and Fake USB integration (`/data/fakeusb/PS4/APOLLO/`).
+
+---
+
 <div align="center">
   <sub>Released under the <a href="LICENSE">MIT License</a>. Always back up your PS4 saves before transferring, decrypting, or modifying files.</sub>
 </div>
